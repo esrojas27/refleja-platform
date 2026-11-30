@@ -107,7 +107,8 @@ function MyProgramDetail({ programId, section }: { programId: string; section: "
 
   return <div className="mt-7">
     {message && <p role="status" className="rounded-2xl bg-muted/60 px-4 py-3 text-sm">{message}</p>}
-    {needsLogin && <Link href="/login" className="rti-link mt-3 inline-block text-sm">Iniciar sesión</Link>}
+    {needsLogin && <Link href={section === "activities" ? `/login?returnTo=${encodeURIComponent(`${myProgramsPath(programId)}/activities${typeof window === "undefined" ? "" : window.location.hash}`)}` : "/login"}
+      className="rti-link mt-3 inline-block text-sm">Iniciar sesión</Link>}
     {program && <div className="space-y-7">
       {section === "summary" && <>
       <dl className="grid gap-x-8 gap-y-2 break-words rounded-2xl border border-border/70 bg-background/70 p-5 sm:grid-cols-[auto_1fr]">

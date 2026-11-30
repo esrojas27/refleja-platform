@@ -1,8 +1,11 @@
 const STORAGE_KEY = "rti.auth.return-path";
 const SAFE_RETURN_PATHS = new Set(["/invitations"]);
+const UUID = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
+const ACTIVITY_RETURN = new RegExp(`^/my-programs/${UUID}/activities(?:#(?:activity|session-closure)-${UUID})?$`, "i");
+function safe(path: string) { return SAFE_RETURN_PATHS.has(path) || ACTIVITY_RETURN.test(path); }
 
 export function rememberAuthReturnPath(path: string | null | undefined) {
-  if (typeof window === "undefined" || !path || !SAFE_RETURN_PATHS.has(path)) return;
+  if (typeof window === "undefined" || !path || !safe(path)) return;
   try {
     window.sessionStorage.setItem(STORAGE_KEY, path);
   } catch {
@@ -20,7 +23,7 @@ export function consumeAuthReturnPath() {
   try {
     const path = window.sessionStorage.getItem(STORAGE_KEY);
     window.sessionStorage.removeItem(STORAGE_KEY);
-    return path && SAFE_RETURN_PATHS.has(path) ? path : undefined;
+    return path && safe(path) ? path : undefined;
   } catch {
     return undefined;
   }

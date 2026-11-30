@@ -20,6 +20,23 @@ import software.amazon.awssdk.services.sesv2.SesV2Client;
 class InvitationAwsConfiguration {
     @Bean Clock rtiInvitationClock() { return Clock.systemUTC(); }
 
+    @Bean com.reflejatuinterior.identity.ParticipantReminderMail participantReminderMail(
+            @Value("${app.invitations.enabled:false}") boolean enabled,
+            @Value("${app.invitations.aws-region:}") String region,
+            @Value("${app.invitations.user-pool-id:}") String pool,
+            @Value("${app.invitations.ses-from:}") String sender,
+            @Value("${app.invitations.web-base-url:}") String base) {
+        if (!enabled || !new Settings(region, pool, sender, base).valid())
+            return message -> { throw new com.reflejatuinterior.identity.ParticipantReminderMail.Unavailable(); };
+        var ses = SesV2Client.builder().region(Region.of(region))
+            .overrideConfiguration(ClientOverrideConfiguration.builder().apiCallTimeout(Duration.ofSeconds(30))
+                .apiCallAttemptTimeout(Duration.ofSeconds(10))
+                .retryStrategy(StandardRetryStrategy.builder().maxAttempts(1).build()).build())
+            .httpClientBuilder(UrlConnectionHttpClient.builder().connectionTimeout(Duration.ofSeconds(5))
+                .socketTimeout(Duration.ofSeconds(10))).build();
+        return new AwsParticipantReminderMail(ses, sender, base);
+    }
+
     @Bean InvitationGateway invitationGateway(
             @Value("${app.invitations.enabled:false}") boolean enabled,
             @Value("${app.invitations.aws-region:}") String region,

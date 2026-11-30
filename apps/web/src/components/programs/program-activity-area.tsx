@@ -16,6 +16,7 @@ import { editActivity } from "@/lib/programs/content-administration-api";
 import { ActivityStatusBadges } from "@/components/participation/progress-overview";
 import { ProgramModal } from "@/components/programs/program-modal";
 import { useProgramState } from "@/components/programs/program-state-context";
+import { ActivityReminders } from "@/components/programs/activity-reminders";
 
 export type SessionOption = { id: string; label: string };
 
@@ -97,6 +98,7 @@ function ActivityContent({ organizationId, programId }: { organizationId: string
     {notice && <p role="status" className="mt-5 rounded-2xl border border-accent bg-accent/60 px-4 py-3 text-sm">{notice}</p>}
     {message && <p role="status" className="mt-5 rounded-2xl bg-muted/60 px-4 py-3 text-sm">{message}</p>}
     {dimensions && activities && <div className="mt-7 space-y-8">
+      {canExecute && <ActivityReminders organizationId={organizationId} programId={programId} />}
       {canExecute ? <ReviewQueue organizationId={organizationId} programId={programId} activities={visibleActivities ?? []}
         onReviewed={reviewed} /> : <p className="rounded-2xl border border-border bg-muted/50 p-4 text-sm">
           La revisión de entregas está disponible mientras el programa está activo.

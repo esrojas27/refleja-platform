@@ -12,6 +12,11 @@ export function SessionClosuresArea({programId,readOnly}:{programId:string;readO
   }load();window.addEventListener("rti:session-work-changed",load);return()=>{controller?.abort();window.removeEventListener("rti:session-work-changed",load);};
  },[programId]);
  const popup=!readOnly?items?.find(s=>s.status==="COMMENT"):undefined;
+ useEffect(()=>{
+  function reveal(){if(!/^#session-closure-[a-f0-9-]{36}$/i.test(window.location.hash))return;
+   const target=document.getElementById(window.location.hash.slice(1));target?.scrollIntoView?.({behavior:"smooth",block:"start"});target?.focus({preventScroll:true});
+  }reveal();window.addEventListener("hashchange",reveal);return()=>window.removeEventListener("hashchange",reveal);
+ },[items]);
  function replace(saved:SessionClosure){setItems(current=>current?.map(s=>s.sessionId===saved.sessionId?saved:s));}
  async function acknowledge(){if(!popup||acknowledging.current)return;acknowledging.current=true;setPending(true);
   try{replace(await acknowledgeSessionClosure(programId,popup.sessionId));setMessage("");}catch(e){setMessage(activityErrorMessage(e));}finally{acknowledging.current=false;setPending(false);}
@@ -19,7 +24,7 @@ export function SessionClosuresArea({programId,readOnly}:{programId:string;readO
  return <section className="space-y-4" aria-label="Cierre de tus sesiones"><div><h2 className="text-xl font-semibold">Cierre de sesiones</h2>
   <p className="mt-2 text-sm text-muted-foreground">Los formularios de actividades aportan el 80% de cada sesión. Su encuesta de cierre completa el 20% restante.</p></div>
   {message&&<p role="status" className="rounded-xl bg-muted p-3 text-sm">{message}</p>}
-  {items?.map(s=><article key={s.sessionId} id={`session-closure-${s.sessionId}`} className="rounded-2xl border border-border p-4 sm:p-5">
+  {items?.map(s=><article key={s.sessionId} id={`session-closure-${s.sessionId}`} tabIndex={-1} className="rounded-2xl border border-border p-4 sm:p-5">
    <p className="rti-kicker">{s.dimensionName}</p><h3 className="mt-2 font-semibold">{s.sessionName}</h3>
    <p className="mt-2 text-sm">{s.completionPercentage}% · {s.submittedCount}/{s.activityCount} actividades enviadas</p>
    <div role="progressbar" aria-label={`Progreso de ${s.sessionName}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.completionPercentage}

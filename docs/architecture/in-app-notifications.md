@@ -14,6 +14,8 @@ La campana del encabezado ofrece una bandeja personal persistente, contador de a
 
 No se generan correos, notificaciones del navegador ni recursos nuevos de AWS. Se conserva el flujo existente de correo de invitación/ingreso y los mensajes de seguridad de Cognito. Los recordatorios por vencimiento y la configuración de preferencias quedan fuera de este incremento.
 
+Un incremento posterior incorpora [recordatorios manuales por correo](manual-activity-reminders.md), enviados únicamente por solicitud explícita del consultor. Los eventos de esta bandeja continúan sin generar correos automáticamente.
+
 ## Persistencia y permisos
 
 - `rti.activity_notifications` se escribe dentro de la misma transacción que la asignación, entrega o revisión. Un fallo al guardar el aviso revierte también la operación: no existe una cola externa ni envío posterior.
