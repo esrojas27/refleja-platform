@@ -65,6 +65,25 @@ class DefaultCollaboratorInvitations implements CollaboratorInvitations {
         }
     }
 
+    @Override @Transactional(propagation = Propagation.NEVER)
+    public boolean welcomeAvailable(Invitation invitation) { return gateway.welcomeAvailable(invitation); }
+
+    @Override @Transactional(propagation = Propagation.NEVER)
+    public Invitation resendWelcome(UUID organizationId, UUID invitationId) {
+        if (!gateway.welcomeAvailable(store.findInOrganization(organizationId,invitationId))) throw new Conflict();
+        var attempt = store.claimWelcome(organizationId, invitationId);
+        if (attempt.attemptId() == null) return attempt.invitation();
+        try {
+            var reference = gateway.resendWelcome(attempt.invitation());
+            store.credentialsSent(organizationId, invitationId, attempt.attemptId());
+            return store.finish(organizationId, invitationId, attempt.attemptId(), reference);
+        } catch (RuntimeException exception) {
+            var failed = store.finish(organizationId, invitationId, attempt.attemptId(), null);
+            if (exception instanceof Conflict) throw exception;
+            return failed;
+        }
+    }
+
     static Person validate(Person person) {
         if (person == null || person.email() == null) throw new InvalidInput("email");
         String email = person.email().strip().toLowerCase(Locale.ROOT);

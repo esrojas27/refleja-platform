@@ -139,3 +139,45 @@ tenant y autorización del 010 ya se aplican en backend y base de datos.
 
 El recorrido y los criterios del 010 están aceptados para desarrollo local y su
 incremento se publicó antes de iniciar RTI-VS1-011.
+
+## Evolución: bienvenida individual e invitaciones sin vencimiento (2026-11-29)
+
+Solo el consultor puede consultar GET o ejecutar POST en
+`/api/v1/organizations/{org}/programs/{program}/enrollments/{enrollment}/welcome`.
+GET devuelve únicamente `available`, consultando el estado real de Cognito después
+de verificar organización, programa e inscripción. POST exige `confirmed: true`.
+
+Colaborador, líder y RRHH pueden recibir su primer correo individual sin esperar al
+lote, o una nueva bienvenida con contraseña temporal mientras Cognito siga
+requiriendo el cambio inicial. Una contraseña definitiva oculta el botón aunque el
+perfil o la aceptación del programa sigan pendientes. La condición es de la cuenta,
+no de un programa. Se comprueba otra vez al enviar; nunca se restablece una cuenta
+confirmada. Se conserva el correo de bienvenida existente y se solicita un único
+envío a Cognito, sin un segundo correo SES ni contraseñas en la API/base de datos.
+
+Hay confirmación previa y no hay espera entre envíos terminados. Un bloqueo de
+solicitud en curso compartido por cuenta evita credenciales simultáneas desde dos
+programas; se libera al terminar y no constituye un cooldown. Un resultado incierto
+exige actualizar el listado antes de repetir. El resultado confirmado por el proveedor
+no garantiza recepción en la bandeja del destinatario. La auditoría estructurada
+registra actor, organización, programa, inscripción, requestId, fecha y resultado,
+sin registrar credenciales.
+
+La migración `20261129010000` elimina fechas de vencimiento y recupera invitaciones
+EXPIRED que todavía corresponden a una inscripción INVITED vigente. Invitaciones
+reemplazadas o ligadas a inscripciones retiradas se conservan revocadas. No se
+activan usuarios, membresías ni inscripciones ni se alteran sus entregas/progreso.
+Las fechas históricas que pueda escribir una integración anterior se ignoran; las
+respuestas API y los envíos nuevos no tienen vencimiento de programa. La vigencia
+de las contraseñas temporales de Cognito permanece independiente y sin cambios.
+
+La consulta personal y la aceptación siguen autenticadas; suspensión, retiro,
+revocación y cierre/cancelación del programa conservan sus restricciones. El envío
+masivo mantiene la deduplicación y continúa invitando normalmente, sin credenciales
+nuevas, a cuentas que ya establecieron contraseña.
+
+Validación manual: registrar una persona sin enviar el lote; enviar su bienvenida
+desde su tarjeta con confirmación; repetir tras terminar sin esperar; cambiar la
+contraseña inicial y comprobar que desaparezca el botón aunque falte completar
+perfil/aceptar. Probar también líder y RRHH, errores de envío, permisos y la
+recuperación de invitaciones previas en una copia de datos, sin modificar DEV.

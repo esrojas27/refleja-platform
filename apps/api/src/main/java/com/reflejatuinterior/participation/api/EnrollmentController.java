@@ -39,7 +39,7 @@ class EnrollmentController {
             + "Actual Cognito sub is resolved before the atomic internal creation. New User INVITED, membership PENDING and enrollment INVITED. "
             + "Existing active access/profile is preserved; suspended or revoked access is never restored. "
             + "Invitation remains DRAFT, hidden from its recipient, without an expiration date. No Cognito welcome or SES email is sent. "
-            + "Explicit batch delivery starts seven-day validity. Duplicate enrollment returns 409.")
+            + "Program invitations do not expire. Duplicate enrollment returns 409.")
     @ApiResponse(responseCode = "201", description = "Direct enrollment DTO with participant and invitation; no passwords or Cognito identifiers")
     ResponseEntity<EnrollmentService.EnrollmentResponse> create(@AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID organizationId, @PathVariable UUID programId, @Valid @RequestBody CreateRequest input,
@@ -64,7 +64,7 @@ class EnrollmentController {
 
     @PostMapping("/invitation-delivery")
     @Operation(summary = "Send pending invitations for the whole program", description = "Explicit CONSULTANT action on an editable program. "
-            + "Includes registrations beyond the visible page. Skips sent, accepted, expired, revoked and disabled participants. "
+            + "Includes registrations beyond the visible page. Skips sent, accepted, revoked and disabled participants. "
             + "Returns provider-confirmed sending, failed, in-progress and skipped counts; SENT does not guarantee inbox delivery. "
             + "Each recipient is independent; retrying does not resend confirmed invitations. Concurrent requests share per-invitation leases.")
     ResponseEntity<EnrollmentService.InvitationBatch> send(@AuthenticationPrincipal Jwt jwt,
@@ -76,7 +76,7 @@ class EnrollmentController {
 
     @PostMapping("/{enrollmentId}/invitation-delivery")
     @Operation(summary = "Retry an invitation delivery", description = "Explicit CONSULTANT action on an INVITED enrollment. "
-            + "No duplicate enrollment, no renewal of seven-day expiry, no reset of confirmed Cognito accounts. "
+            + "No duplicate enrollment, no program-invitation expiration, no reset of confirmed Cognito accounts. "
             + "SENT is not resent; concurrent sending uses a five-minute lease. Provider timeouts may cause duplicate email on retry, never duplicate enrollment.")
     @ApiResponse(responseCode = "200", description = "Current enrollment and delivery state; sending can remain FAILED or PENDING")
     ResponseEntity<EnrollmentService.EnrollmentResponse> retry(@AuthenticationPrincipal Jwt jwt,
@@ -85,6 +85,27 @@ class EnrollmentController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Request-ID", id)
                 .body(service.retryDelivery(jwt.getSubject(), organizationId, programId, enrollmentId, id));
     }
+
+    @GetMapping("/{enrollmentId}/welcome")
+    @Operation(summary="Check whether Cognito still requires the initial password change",description="CONSULTANT only. Read-only, no email. False for ineligible enrollment/account/program or a definitive Cognito password. No credential data is returned.")
+    ResponseEntity<WelcomeAvailability> welcome(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID organizationId,@PathVariable UUID programId,@PathVariable UUID enrollmentId,HttpServletRequest request) {
+        var id=requestId(request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Request-ID",id)
+            .body(new WelcomeAvailability(service.welcomeAvailable(jwt.getSubject(),organizationId,programId,enrollmentId,id)));
+    }
+
+    @PostMapping(path="/{enrollmentId}/welcome",consumes=MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary="Send or resend one welcome email with new temporary credentials",description="CONSULTANT only; confirmed=true required. Revalidates Cognito before RESEND. Never resets a confirmed account. Completed sends have no cooldown; overlapping requests for the same user are rejected. Does not create another enrollment or activate access.")
+    ResponseEntity<EnrollmentService.EnrollmentResponse> resendWelcome(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID organizationId,@PathVariable UUID programId,@PathVariable UUID enrollmentId,
+            @Valid @RequestBody WelcomeConfirmation input,HttpServletRequest request) {
+        var id=requestId(request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Request-ID",id)
+            .body(service.resendWelcome(jwt.getSubject(),organizationId,programId,enrollmentId,id));
+    }
+    record WelcomeAvailability(boolean available) {}
+    record WelcomeConfirmation(@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.AssertTrue Boolean confirmed) {}
 
     static String requestId(HttpServletRequest request) {
         String id = UUID.randomUUID().toString(); request.setAttribute("rti.requestId", id); return id;

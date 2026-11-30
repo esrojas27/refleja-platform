@@ -137,7 +137,7 @@ class AwsInvitationGatewayTests {
             assertThat(message.subject().data()).isEqualTo("Invitación a Refleja Tu Interior");
             assertThat(message.body().html()).isNull();
             assertThat(message.body().text().data()).contains(role == InvitedRole.LEADER ? "Líder" : "RRHH")
-                    .contains("https://app.example.test/invitations", "2026-11-02T12:00:00Z")
+                    .contains("https://app.example.test/invitations", "La invitación no vence")
                     .doesNotContain(CollaboratorWelcomeEmail.GUIDE_URL, "Coach Ejecutivo", "30 de octubre");
         }
     }
@@ -163,6 +163,33 @@ class AwsInvitationGatewayTests {
         var gateway = new AwsInvitationGateway(mock(CognitoIdentityProviderClient.class), ses,
                 new InvitationAwsConfiguration.Settings("us-east-1", "us-east-1_pool", "sender@example.test", "https://app.example.test"), null);
         assertThatThrownBy(() -> gateway.sendInvitation(invitation(InvitedRole.COLLABORATOR))).isInstanceOf(DeliveryUnavailable.class);
+    }
+
+    @Test void welcomeAvailabilityAndResendUseCognitoStateForAllRolesAndNeverResetConfirmedAccounts() {
+        for(var role:InvitedRole.values()) {
+            var cognito=mock(CognitoIdentityProviderClient.class);var ses=mock(SesV2Client.class);
+            var gateway=new AwsInvitationGateway(cognito,ses,new InvitationAwsConfiguration.Settings("us-east-1","us-east-1_pool","sender@example.test","https://app.example.test"),null);
+            when(cognito.adminGetUser(any(AdminGetUserRequest.class))).thenReturn(AdminGetUserResponse.builder()
+                .username("username-not-in-email").enabled(true).userStatus(UserStatusType.FORCE_CHANGE_PASSWORD)
+                .userAttributes(attribute("sub","subject-not-in-email"),attribute("email","collaborator@example.test")).build());
+            var metadata=mock(software.amazon.awssdk.services.cognitoidentityprovider.model.CognitoIdentityProviderResponseMetadata.class);
+            when(metadata.requestId()).thenReturn("welcome-request");
+            var reply=mock(AdminCreateUserResponse.class);when(reply.responseMetadata()).thenReturn(metadata);
+            when(cognito.adminCreateUser(any(AdminCreateUserRequest.class))).thenReturn(reply);
+            assertThat(gateway.welcomeAvailable(invitation(role))).isTrue();
+            gateway.resendWelcome(invitation(role));
+            var request=ArgumentCaptor.forClass(AdminCreateUserRequest.class);verify(cognito).adminCreateUser(request.capture());
+            assertThat(request.getValue().messageAction()).isEqualTo(MessageActionType.RESEND);
+            assertThat(request.getValue().username()).isEqualTo("collaborator@example.test");
+            org.mockito.Mockito.verifyNoInteractions(ses);
+            org.mockito.Mockito.clearInvocations(cognito);
+            when(cognito.adminGetUser(any(AdminGetUserRequest.class))).thenReturn(AdminGetUserResponse.builder()
+                .username("username-not-in-email").enabled(true).userStatus(UserStatusType.CONFIRMED)
+                .userAttributes(attribute("sub","subject-not-in-email"),attribute("email","collaborator@example.test")).build());
+            assertThat(gateway.welcomeAvailable(invitation(role))).isFalse();
+            assertThatThrownBy(()->gateway.resendWelcome(invitation(role))).isInstanceOf(com.reflejatuinterior.identity.CollaboratorInvitations.Conflict.class);
+            org.mockito.Mockito.verify(cognito,org.mockito.Mockito.never()).adminCreateUser(any(AdminCreateUserRequest.class));
+        }
     }
 
     private static Invitation invitation(InvitedRole role) {

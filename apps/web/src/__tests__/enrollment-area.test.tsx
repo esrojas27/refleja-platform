@@ -4,12 +4,12 @@ import { EnrollmentArea, EnrollmentForm } from "@/components/participation/enrol
 import { AccountSession } from "@/components/auth/account-session";
 import { AccountWorkspace } from "@/components/auth/account-workspace";
 import { fetchCurrentIdentity, IdentityRequestError, type CurrentIdentity } from "@/lib/auth/authenticated-api";
-import { createEnrollment, listEnrollments, retryInvitationDelivery, sendProgramInvitations, ParticipationRequestError, type Enrollment, type InvitationBatch } from "@/lib/participation/participation-api";
+import { createEnrollment, listEnrollments, retryInvitationDelivery, sendProgramInvitations, getWelcomeAvailability, ParticipationRequestError, type Enrollment, type InvitationBatch } from "@/lib/participation/participation-api";
 
 vi.mock("aws-amplify/auth", () => ({ signOut: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/account", useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock("@/lib/auth/authenticated-api", async original => ({ ...await original<typeof import("@/lib/auth/authenticated-api")>(), fetchCurrentIdentity: vi.fn() }));
-vi.mock("@/lib/participation/participation-api", async original => ({ ...await original<typeof import("@/lib/participation/participation-api")>(), createEnrollment: vi.fn(), listEnrollments: vi.fn(), retryInvitationDelivery: vi.fn(), sendProgramInvitations: vi.fn() }));
+vi.mock("@/lib/participation/participation-api", async original => ({ ...await original<typeof import("@/lib/participation/participation-api")>(), createEnrollment: vi.fn(), listEnrollments: vi.fn(), retryInvitationDelivery: vi.fn(), sendProgramInvitations: vi.fn(),getWelcomeAvailability:vi.fn() }));
 const identity: CurrentIdentity = { cognitoSubject: "subject", user: { id: "user", email: "consultant@example.test", firstName: null, lastName: null },
   organizations: [{ id: "org-a", name: "Empresa A", roles: ["CONSULTANT"], profileStatus: "COMPLETE" as const }], activeOrganizationId: "org-a", roles: ["CONSULTANT"] };
 const enrollment: Enrollment = { id: "enrollment-a", organizationId: "org-a", programId: "program-a", status: "INVITED",
@@ -17,6 +17,7 @@ const enrollment: Enrollment = { id: "enrollment-a", organizationId: "org-a", pr
   invitation: { id: "invite-a", role: "COLLABORATOR", status: "PENDING", expiresAt: "2026-09-16T00:00:00Z", deliveryStatus: "SENT" } };
 const data = { items: [enrollment], page: 0, size: 20, totalElements: 1, totalPages: 1 };
 beforeEach(() => {
+  vi.mocked(getWelcomeAvailability).mockResolvedValue({available:false});
   vi.mocked(fetchCurrentIdentity).mockResolvedValue(identity); vi.mocked(listEnrollments).mockResolvedValue(data);
   vi.mocked(createEnrollment).mockResolvedValue(enrollment); vi.mocked(retryInvitationDelivery).mockResolvedValue(enrollment);
 });

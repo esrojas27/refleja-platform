@@ -92,6 +92,7 @@ class ActuatorHealthSecurityConfiguration {
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activities",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activity-images/{imageId}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/{enrollmentId}/welcome",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/{enrollmentId}/history",
                                 "/api/v1/invitations").authenticated()
                         .requestMatchers(HttpMethod.POST,
@@ -107,6 +108,7 @@ class ActuatorHealthSecurityConfiguration {
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activities/{activityId}/evaluation",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activities/{activityId}/assignments/{assignmentId}/review",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/{enrollmentId}/invitation-delivery",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/{enrollmentId}/welcome",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/invitation-delivery",
                                 "/api/v1/invitations/{invitationId}/accept",
                                 "/api/v1/me/programs/{programId}/activities/{activityId}/submission").authenticated()

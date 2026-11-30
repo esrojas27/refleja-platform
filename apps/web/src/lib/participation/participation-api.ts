@@ -43,7 +43,7 @@ export function myProgramsPath(programId?: string) {
   return programId ? `/my-programs/${encodeURIComponent(programId)}` : "/my-programs";
 }
 
-async function request<T>(path: string, method: "GET" | "POST", expectedStatus: number, signal?: AbortSignal, input?: EnrollmentInput): Promise<T> {
+async function request<T>(path: string, method: "GET" | "POST", expectedStatus: number, signal?: AbortSignal, input?: EnrollmentInput | {confirmed:true}): Promise<T> {
   signal?.throwIfAborted();
   const session = await fetchAuthSession();
   signal?.throwIfAborted();
@@ -54,7 +54,7 @@ async function request<T>(path: string, method: "GET" | "POST", expectedStatus: 
     method, signal, cache: "no-store",
     headers: { Authorization: `Bearer ${session.tokens.accessToken.toString()}`, ...(input ? { "Content-Type": "application/json" } : {}) },
     // No client-chosen user, status, invitation or tenant fields. Role is restricted to the inviteable organization-role contract.
-    body: input ? JSON.stringify({ email: input.email, firstName: input.firstName, lastName: input.lastName, role: input.role }) : undefined,
+    body: input ? JSON.stringify("confirmed" in input ? {confirmed:input.confirmed} : { email: input.email, firstName: input.firstName, lastName: input.lastName, role: input.role }) : undefined,
   });
   if (response.status !== expectedStatus) {
     const body = await response.json().catch(() => null);
@@ -73,6 +73,10 @@ export const createEnrollment = (org: string, program: string, input: Enrollment
   request<Enrollment>(enrollmentsPath(org, program), "POST", 201, signal, input);
 export const retryInvitationDelivery = (org: string, program: string, enrollment: string, signal?: AbortSignal) =>
   request<Enrollment>(`${enrollmentsPath(org, program)}/${encodeURIComponent(enrollment)}/invitation-delivery`, "POST", 200, signal);
+export const getWelcomeAvailability=(org:string,program:string,enrollment:string,signal?:AbortSignal)=>
+  request<{available:boolean}>(`${enrollmentsPath(org,program)}/${encodeURIComponent(enrollment)}/welcome`,"GET",200,signal);
+export const resendParticipantWelcome=(org:string,program:string,enrollment:string,signal?:AbortSignal)=>
+  request<Enrollment>(`${enrollmentsPath(org,program)}/${encodeURIComponent(enrollment)}/welcome`,"POST",200,signal,{confirmed:true});
 export async function sendProgramInvitations(org: string, program: string, signal?: AbortSignal): Promise<InvitationBatch> {
   const result = await request<InvitationBatch>(`${enrollmentsPath(org, program)}/invitation-delivery`, "POST", 200, signal);
   if (!result || ![result.sent, result.failed, result.inProgress, result.skipped].every(value => Number.isSafeInteger(value) && value >= 0)) {

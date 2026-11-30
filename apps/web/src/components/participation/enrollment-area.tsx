@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ParticipantFilesAction } from "./participant-files";
+import {ParticipantWelcomeAction} from "./participant-welcome-action";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle } from "lucide-react";
 import { fetchCurrentIdentity, IdentityRequestError, type CurrentIdentity } from "@/lib/auth/authenticated-api";
@@ -111,6 +112,7 @@ function EnrollmentContent({ organizationId, programId }: { organizationId: stri
           <p className="text-sm text-muted-foreground">Inscripción: <span className="inline-block rounded-full border border-border bg-muted/70 px-2.5 py-1 text-xs font-semibold">{enrollment.status === "INVITED" && enrollment.invitation?.status === "DRAFT" ? "Registrada" : enrollmentStatusLabels[enrollment.status]}</span>{enrollment.invitation ? ` · Invitación: ${invitationStatusLabels[enrollment.invitation.status]}` : ""}</p>
           {enrollment.invitation?.expiresAt && <p className="text-sm text-muted-foreground">Vence: {enrollment.invitation.expiresAt}</p>}
           <DeliveryAction enrollment={enrollment} onSaved={deliveryDone} />
+          {canEdit&&enrollment.status==="INVITED"&&enrollment.invitation&&<ParticipantWelcomeAction enrollment={enrollment} onSaved={deliveryDone}/>}
           <EnrollmentAdministration enrollment={enrollment} onSaved={saved=>refresh(page,saved)} />
           <ParticipantFilesAction organizationId={organizationId} programId={programId} enrollmentId={enrollment.id}
             name={[enrollment.participant.firstName,enrollment.participant.lastName].filter(Boolean).join(" ")||enrollment.participant.email}/>
@@ -227,7 +229,7 @@ function DeliveryAction({ enrollment, onSaved }: { enrollment: Enrollment; onSav
   const retryable = enrollment.invitation?.status === "PENDING" && ["PENDING", "FAILED"].includes(enrollment.invitation.deliveryStatus);
   return <div className="space-y-2">
     {enrollment.invitation?.status === "PENDING" && enrollment.invitation.deliveryStatus === "FAILED" && <p className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900"><AlertTriangle aria-hidden="true" className="size-3.5" />Envío no confirmado</p>}
-    <p className="text-sm">{enrollment.invitation?.status === "DRAFT" ? "Sin enviar. Se incluirá al pulsar Enviar Invitaciones. La vigencia de 7 días comenzará con el envío." : enrollment.invitation ? deliveryMessage(enrollment.invitation.deliveryStatus) : "No hay invitación asociada."}</p>
+    <p className="text-sm">{enrollment.invitation?.status === "DRAFT" ? "Sin enviar. Se incluirá al pulsar Enviar Invitaciones. La invitación al programa no vence." : enrollment.invitation ? deliveryMessage(enrollment.invitation.deliveryStatus) : "No hay invitación asociada."}</p>
     {message && <p role="status" className="text-sm">{message}</p>}
     {canEdit && retryable && <button className={button} disabled={pending || blocked} onClick={() => void retry()}>{pending ? "Solicitando envío…" : "Reintentar envío"}</button>}
   </div>;
@@ -262,7 +264,7 @@ function BatchInvitationAction({ organizationId, programId, disabled, onBusy, on
   }
   return <section aria-label="Envío de invitaciones" className="mt-6 rounded-2xl border border-border bg-muted/40 p-5">
     <h2 className="text-lg font-semibold">Envía la lista cuando esté lista</h2>
-    <p className="mt-2 text-sm text-muted-foreground">Se incluyen las invitaciones sin enviar y con fallo de todas las páginas de este programa. No se reenvían las ya enviadas ni las revocadas o vencidas.</p>
+    <p className="mt-2 text-sm text-muted-foreground">Se incluyen las invitaciones sin enviar y con fallo de todas las páginas de este programa. No se reenvían las ya enviadas ni las revocadas. Las invitaciones al programa no vencen.</p>
     {!confirming ? <button className="rti-button-primary mt-4" disabled={disabled} onClick={() => setConfirming(true)}>Enviar Invitaciones</button>
       : <div className="mt-4" aria-busy={pending}>
         <p className="text-sm font-medium">¿Enviar ahora todas las invitaciones pendientes? Para cuentas nuevas también se enviará el correo de acceso inicial.</p>

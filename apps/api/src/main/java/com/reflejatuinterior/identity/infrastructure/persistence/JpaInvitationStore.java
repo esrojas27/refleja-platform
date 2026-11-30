@@ -108,7 +108,6 @@ class JpaInvitationStore implements InvitationStore {
         enabled(member);
         if (invitation.status == DRAFT || invitation.status == REVOKED) throw new Unavailable();
         if (invitation.status == ACCEPTED) return data(invitation, user);
-        if (!clock.instant().isBefore(invitation.expiresAt) || invitation.status == EXPIRED) throw new Expired();
         user.acceptInvitation(); member.acceptInvitation(clock.instant());
         if (em.find(MembershipRoleJpaEntity.class, new MembershipRoleId(member.id(), invitation.invitedRole)) == null) {
             em.persist(new MembershipRoleJpaEntity(member.id(), invitation.invitedRole));
@@ -119,8 +118,17 @@ class JpaInvitationStore implements InvitationStore {
 
     @Override @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Attempt claim(UUID organizationId, UUID invitationId) {
+        return claim(organizationId, invitationId, false);
+    }
+    @Override @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Attempt claimWelcome(UUID organizationId, UUID invitationId) {
+        return claim(organizationId, invitationId, true);
+    }
+    private Attempt claim(UUID organizationId, UUID invitationId, boolean welcome) {
+        var located = scoped(organizationId, invitationId, false);
+        var user = em.find(UserJpaEntity.class, located.userId, LockModeType.PESSIMISTIC_WRITE); enabled(user);
         var invitation = scoped(organizationId, invitationId, true);
-        var user = em.find(UserJpaEntity.class, invitation.userId); enabled(user);
+        em.refresh(invitation);
         enabled(em.find(OrganizationMembershipJpaEntity.class, invitation.membershipId));
         activeOrganization(organizationId);
         if (invitation.status == REVOKED) throw new Unavailable();
@@ -128,16 +136,18 @@ class JpaInvitationStore implements InvitationStore {
         var now = clock.instant();
         if (invitation.status == DRAFT) {
             invitation.status = UserInvitationJpaEntity.InvitationStatus.PENDING;
-            invitation.expiresAt = now.plus(Duration.ofDays(7));
+            invitation.expiresAt = null;
         }
-        if (!now.isBefore(invitation.expiresAt) || invitation.status == EXPIRED) throw new Expired();
-        if (invitation.deliveryStatus == SENT || (invitation.deliveryStatus == SENDING && invitation.deliveryLeaseUntil != null && now.isBefore(invitation.deliveryLeaseUntil))) {
+        boolean sending = em.createQuery("select count(i) from UserInvitationJpaEntity i where i.userId=:user and i.deliveryStatus=:sending and i.deliveryLeaseUntil>:now",Long.class)
+                .setParameter("user",user.id()).setParameter("sending",SENDING).setParameter("now",now).getSingleResult()>0;
+        if (welcome && sending) throw new Conflict();
+        if ((!welcome && invitation.deliveryStatus == SENT) || sending) {
             return new Attempt(data(invitation, user), null, false);
         }
         invitation.deliveryStatus = SENDING;
         invitation.deliveryAttemptId = UUID.randomUUID();
         invitation.deliveryLeaseUntil = now.plus(Duration.ofMinutes(5));
-        em.flush(); return new Attempt(data(invitation, user), invitation.deliveryAttemptId, invitation.credentialsSentAt == null);
+        em.flush(); return new Attempt(data(invitation, user), invitation.deliveryAttemptId, welcome || invitation.credentialsSentAt == null);
     }
 
     @Override @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -192,6 +202,6 @@ class JpaInvitationStore implements InvitationStore {
     private Invitation data(UserInvitationJpaEntity row, UserJpaEntity user) {
         return new Invitation(row.id, row.organizationId, row.userId, row.membershipId, InvitedRole.valueOf(row.invitedRole.name()),
                 user.cognitoSubject(), row.cognitoUsername,
-                user.email(), user.firstName(), user.lastName(), row.effectiveStatus(clock.instant()), row.expiresAt, row.deliveryStatus.name());
+                user.email(), user.firstName(), user.lastName(), row.effectiveStatus(clock.instant()), null, row.deliveryStatus.name());
     }
 }

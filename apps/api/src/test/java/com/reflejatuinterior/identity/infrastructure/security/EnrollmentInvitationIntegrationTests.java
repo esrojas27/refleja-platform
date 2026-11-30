@@ -123,8 +123,7 @@ class EnrollmentInvitationIntegrationTests extends PostgreSqlIntegrationTestSupp
         jdbcTemplate.update("update rti.user_invitations set created_at=now()-interval '14 days' where id=?", invitation(enrollment));
         send(organization, program).andExpect(status().isOk()).andExpect(jsonPath("$.sent").value(1))
                 .andExpect(header().string("Cache-Control", "no-store"));
-        assertThat(jdbcTemplate.queryForObject("select expires_at from rti.user_invitations where id=?", java.sql.Timestamp.class, invitation(enrollment)).toInstant())
-                .isBetween(before.plus(Duration.ofDays(7)), Instant.now().plus(Duration.ofDays(7)));
+        assertThat(jdbcTemplate.queryForObject("select expires_at from rti.user_invitations where id=?", java.sql.Timestamp.class, invitation(enrollment))).isNull();
         assertPending(enrollment);
         assertThat(roles(membership(enrollment))).containsExactly("COLLABORATOR");
         assertThat(jdbcTemplate.queryForObject("select cognito_subject from rti.users where id=?", String.class, user(enrollment)))
@@ -299,11 +298,11 @@ class EnrollmentInvitationIntegrationTests extends PostgreSqlIntegrationTestSupp
         assertPending(enrollment);
     }
 
-    @Test void expiredInvitationReturns410WithoutActivatingAnyRecord() throws Exception {
+    @Test void oldInvitationRemainsAcceptableAfterItsFormerExpiration() throws Exception {
         var enrollment = enroll(EMAIL);
         expire(enrollment);
-        accept(enrollment, SUBJECT).andExpect(status().isGone());
-        assertPending(enrollment);
+        accept(enrollment, SUBJECT).andExpect(status().isOk());
+        assertState("enrollments",id(enrollment),"ACTIVE");
     }
 
     @Test void repeatedAcceptanceIsIdempotentButCannotRestoreARevokedMembership() throws Exception {
@@ -365,12 +364,11 @@ class EnrollmentInvitationIntegrationTests extends PostgreSqlIntegrationTestSupp
     @Test void deliveryFailurePreservesCommittedEnrollmentAndRetryDoesNotDuplicateOrExtendValidity() throws Exception {
         when(gateway.sendInvitation(any())).thenThrow(new DeliveryUnavailable());
         var saved = enroll(EMAIL);
-        String expiration = saved.path("invitation").path("expiresAt").asText();
         assertPending(saved);
         doReturn("retried-ses-message-id").when(gateway).sendInvitation(any());
         retry(saved, organization, program).andExpect(status().isOk())
                 .andExpect(jsonPath("$.invitation.deliveryStatus").value("SENT"))
-                .andExpect(jsonPath("$.invitation.expiresAt").value(expiration));
+                .andExpect(jsonPath("$.invitation.expiresAt").isEmpty());
         assertThat(count("enrollments")).isEqualTo(1);
         assertThat(count("user_invitations")).isEqualTo(1);
         verify(gateway, times(1)).sendWelcomeIfRequired(any());
@@ -479,15 +477,11 @@ class EnrollmentInvitationIntegrationTests extends PostgreSqlIntegrationTestSupp
                 .andExpect(jsonPath("$.items[0].action").value("ACCEPTED"));
     }
 
-    @Test void expiredInvitationCanBeRenewedWithoutExtendingOrReactivatingTheOldOne() throws Exception {
+    @Test void formerExpirationDoesNotRequireAReplacementInvitation() throws Exception {
         var first=enroll(EMAIL); expire(first);
-        var fresh=json.readTree(change(first,0,"REINSTATE").andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("INVITED")).andReturn().getResponse().getContentAsString());
-        assertThat(invitation(fresh)).isNotEqualTo(invitation(first));
-        assertState("user_invitations",invitation(first),"EXPIRED");
-        accept(first,SUBJECT).andExpect(status().isConflict());
-        send(organization, program).andExpect(status().isOk());
-        accept(fresh,SUBJECT).andExpect(status().isOk());
+        change(first,0,"REINSTATE").andExpect(status().isConflict());
+        accept(first,SUBJECT).andExpect(status().isOk());
+        assertThat(count("user_invitations")).isEqualTo(1);
         assertThat(count("enrollments")).isEqualTo(1);
     }
 
@@ -632,6 +626,64 @@ class EnrollmentInvitationIntegrationTests extends PostgreSqlIntegrationTestSupp
     private JsonNode register(String email) throws Exception {
         return json.readTree(create(organization, program, valid(email)).andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString());
+    }
+
+    @ParameterizedTest @ValueSource(strings={"COLLABORATOR","LEADER","COMPANY_ADMIN"})
+    void individualWelcomeCanBeSentFirstAndRepeatedWithoutWaitingForAllInviteableRoles(String role) throws Exception {
+        var e=json.readTree(create(organization,program,valid(EMAIL,role)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        when(gateway.welcomeAvailable(any())).thenReturn(true);
+        when(gateway.resendWelcome(any())).thenReturn("cognito:new-credentials");
+        var route=path(organization,program)+"/"+id(e)+"/welcome";
+        mvc.perform(get(route).header("Authorization",consultant)).andExpect(status().isOk())
+            .andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.available").value(true));
+        mvc.perform(post(route).header("Authorization",consultant).contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":false}"))
+            .andExpect(status().isBadRequest());
+        for(int i=0;i<2;i++) mvc.perform(post(route).header("Authorization",consultant).contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.invitation.deliveryStatus").value("SENT"))
+            .andExpect(jsonPath("$.invitation.expiresAt").isEmpty()).andExpect(jsonPath("$.status").value("INVITED"));
+        verify(gateway,times(2)).resendWelcome(any());
+        verify(gateway,never()).sendInvitation(any());
+        assertThat(count("enrollments")).isEqualTo(1);
+        when(gateway.welcomeAvailable(any())).thenReturn(false);
+        when(gateway.resendWelcome(any())).thenThrow(new com.reflejatuinterior.identity.CollaboratorInvitations.Conflict());
+        mvc.perform(get(route).header("Authorization",consultant)).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+        mvc.perform(post(route).header("Authorization",consultant).contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true}"))
+            .andExpect(status().isConflict());
+    }
+
+    @Test void welcomeIsScopedAndRestrictedBeforeAnyCognitoCall() throws Exception {
+        var e=register(EMAIL);clearInvocations(gateway);
+        var route=path(organization,program)+"/"+id(e)+"/welcome";
+        mvc.perform(get(route)).andExpect(status().isUnauthorized());
+        mvc.perform(post(route).contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true}")).andExpect(status().isUnauthorized());
+        mvc.perform(get(route.replace(program.toString(),foreignProgram.toString())).header("Authorization",consultant)).andExpect(status().isNotFound());
+        actorRole("LEADER");
+        mvc.perform(get(route).header("Authorization",consultant)).andExpect(status().isForbidden());
+        mvc.perform(post(route).header("Authorization",consultant).contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true}")).andExpect(status().isForbidden());
+        actorRole("CONSULTANT");
+        change(e,0,"REVOKE").andExpect(status().isOk());
+        mvc.perform(get(route).header("Authorization",consultant)).andExpect(status().isOk()).andExpect(jsonPath("$.available").value(false));
+        mvc.perform(post(route).header("Authorization",consultant).contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true}")).andExpect(status().isConflict());
+        verifyNoInteractions(gateway);
+    }
+
+    @Test void concurrentWelcomeAcrossProgramsCannotGenerateTwoTemporaryPasswords() throws Exception {
+        when(gateway.welcomeAvailable(any())).thenReturn(true);
+        var first=register(EMAIL);var secondProgram=uuid7(0xa80);insertProgram(secondProgram,organization);
+        var second=json.readTree(create(organization,secondProgram,valid(EMAIL)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        var entered=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+        when(gateway.resendWelcome(any())).thenAnswer(call->{entered.countDown();release.await(15,java.util.concurrent.TimeUnit.SECONDS);return "cognito:only-one";});
+        try(var executor=java.util.concurrent.Executors.newSingleThreadExecutor()){
+            var sending=executor.submit(()->mvc.perform(post(path(organization,program)+"/"+id(first)+"/welcome").header("Authorization",consultant)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true}")).andExpect(status().isOk()));
+            try{
+                assertThat(entered.await(15,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                mvc.perform(post(path(organization,secondProgram)+"/"+id(second)+"/welcome").header("Authorization",consultant)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true}")).andExpect(status().isConflict());
+            }finally{release.countDown();}
+            sending.get(15,java.util.concurrent.TimeUnit.SECONDS);
+        }
+        verify(gateway).resendWelcome(any());
     }
 
     private JsonNode enroll(String email) throws Exception {

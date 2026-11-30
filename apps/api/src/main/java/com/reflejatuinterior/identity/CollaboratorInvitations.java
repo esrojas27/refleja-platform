@@ -27,6 +27,8 @@ public interface CollaboratorInvitations {
     Set<String> participantRoles(UUID organizationId, UUID membershipId);
     Invitation accept(String subject, UUID invitationId);
     Invitation dispatch(UUID organizationId, UUID invitationId);
+    boolean welcomeAvailable(Invitation invitation);
+    Invitation resendWelcome(UUID organizationId, UUID invitationId);
 
     class Denied extends RuntimeException {}
     class Unavailable extends RuntimeException {}

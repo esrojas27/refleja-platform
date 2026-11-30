@@ -53,7 +53,7 @@ export function InvitationArea() {
         <p className="text-sm text-muted-foreground">Organización: {invitation.organizationName}</p>
         <p className="text-sm text-muted-foreground">Rol: {inviteeRoleLabel(invitation.role)}</p>
         <p className="text-sm text-muted-foreground">Estado: {invitationStatusLabels[invitation.status]}</p>
-        <p className="text-sm text-muted-foreground">Vence: {invitation.expiresAt}</p>
+        <p className="text-sm text-muted-foreground">La invitación al programa no vence.</p>
         <InvitationAcceptance invitation={invitation} onAccepted={() => refresh(page, true)} />
       </li>)}</ul>
       <p className="mt-5 text-sm text-muted-foreground">{result.totalElements} invitaciones · Página {result.page + 1} de {Math.max(1, result.totalPages)}</p>

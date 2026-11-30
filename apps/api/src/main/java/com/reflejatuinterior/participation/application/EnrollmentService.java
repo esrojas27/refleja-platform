@@ -147,6 +147,52 @@ public class EnrollmentService {
         return deliver(existing, requestId);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public boolean welcomeAvailable(String subject, UUID org, UUID program, UUID enrollment, String requestId) {
+        var current = transactions.execute(status -> {
+            var context=welcomeContext(subject,org,program,enrollment,requestId);
+            return context==null?null:invitations.findInOrganization(org,context.invitation().id());
+        });
+        return current != null && invitations.welcomeAvailable(current);
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public EnrollmentResponse resendWelcome(String subject, UUID org, UUID program, UUID enrollment, String requestId) {
+        var current = transactions.execute(status -> {
+            var actor=authorize(subject,org,program,requestId);
+            requireEditable(org,program);
+            enrollments.lock(org,program,enrollment);
+            var context=welcomeContext(subject,org,program,enrollment,requestId);
+            if(context==null) throw new EnrollmentConflict();
+            return new WelcomeContext(actor.userId(),context);
+        });
+        CollaboratorInvitations.Invitation delivered;
+        try { delivered=invitations.resendWelcome(org,current.enrollment().invitation().id()); }
+        catch(RuntimeException exception){
+            LoggerFactory.getLogger(EnrollmentService.class).info(
+                "action=PARTICIPANT_WELCOME_REQUESTED actor={} organization={} program={} enrollment={} requestId={} timestamp={} result=REJECTED",
+                current.actor(),org,program,enrollment,requestId,Instant.now());
+            throw exception;
+        }
+        LoggerFactory.getLogger(EnrollmentService.class).info(
+            "action=PARTICIPANT_WELCOME_REQUESTED actor={} organization={} program={} enrollment={} requestId={} timestamp={} result={}",
+            current.actor(),org,program,enrollment,requestId,Instant.now(),delivered.deliveryStatus());
+        return transactions.execute(status -> {authorize(subject,org,program,requestId);return response(enrollments.find(org,program,enrollment).orElseThrow(EnrollmentNotFound::new));});
+    }
+
+    private EnrollmentResponse welcomeContext(String subject,UUID org,UUID program,UUID enrollment,String requestId) {
+        authorize(subject,org,program,requestId);
+        var state=programs.find(org,program).orElseThrow(EnrollmentNotFound::new).status();
+        var row=enrollments.find(org,program,enrollment).orElseThrow(EnrollmentNotFound::new);
+        if(Set.of("COMPLETED","CANCELLED").contains(state)||!"INVITED".equals(row.status())||row.invitationId()==null) return null;
+        var current=response(row);
+        if(!Set.of("DRAFT","PENDING").contains(current.invitation().status())
+            ||!Set.of("ACTIVE","INVITED").contains(current.access().userStatus())
+            ||!Set.of("ACTIVE","PENDING").contains(current.access().membershipStatus())) return null;
+        return current;
+    }
+    private record WelcomeContext(UUID actor,EnrollmentResponse enrollment) {}
+
     @Transactional(readOnly = true)
     public InvitationPage invitations(String subject, int page, int size) {
         validatePage(page, size);

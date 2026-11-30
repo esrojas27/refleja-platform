@@ -37,7 +37,7 @@ class UserInvitationJpaEntity {
         status = expiresAt == null ? InvitationStatus.DRAFT : InvitationStatus.PENDING; deliveryStatus = DeliveryStatus.PENDING;
     }
     String effectiveStatus(Instant now) {
-        return status == InvitationStatus.PENDING && !now.isBefore(expiresAt) ? InvitationStatus.EXPIRED.name() : status.name();
+        return status.name();
     }
     enum InvitationStatus { DRAFT, PENDING, ACCEPTED, EXPIRED, REVOKED }
     enum DeliveryStatus { PENDING, SENDING, SENT, FAILED }

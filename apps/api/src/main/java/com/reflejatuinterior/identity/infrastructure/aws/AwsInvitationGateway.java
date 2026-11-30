@@ -51,6 +51,26 @@ class AwsInvitationGateway implements InvitationGateway, AutoCloseable {
         catch (RuntimeException exception) { throw deliveryFailure("PROVISION", exception); }
     }
 
+    @Override public boolean welcomeAvailable(Invitation invitation) {
+        try {
+            var found = account(get(invitation.cognitoUsername()), invitation.email());
+            if (!found.subject().equals(invitation.cognitoSubject())) throw new Conflict();
+            return found.needsWelcome();
+        } catch (Conflict exception) { throw exception; }
+        catch (RuntimeException exception) { throw deliveryFailure("WELCOME_STATUS", exception); }
+    }
+
+    @Override public String resendWelcome(Invitation invitation) {
+        if (!welcomeAvailable(invitation)) throw new Conflict();
+        try {
+            var response = cognito.adminCreateUser(AdminCreateUserRequest.builder().userPoolId(settings.pool())
+                    .username(invitation.email()).messageAction(MessageActionType.RESEND)
+                    .desiredDeliveryMediums(DeliveryMediumType.EMAIL).forceAliasCreation(false)
+                    .userAttributes(attribute("email", invitation.email())).build());
+            return "cognito:" + response.responseMetadata().requestId();
+        } catch (RuntimeException exception) { throw deliveryFailure("WELCOME_RESEND", exception); }
+    }
+
     @Override public String sendWelcomeIfRequired(Invitation invitation) {
         try {
             var user = get(invitation.cognitoUsername());
@@ -96,7 +116,7 @@ class AwsInvitationGateway implements InvitationGateway, AutoCloseable {
         return "Tienes una invitación a Refleja Tu Interior.\n\n"
                 + "Rol de acceso: " + roleLabel(invitation.role()) + ".\n\n"
                 + "Inicia sesión con tu cuenta de Cognito y revisa tus invitaciones pendientes:\n" + url + "\n\n"
-                + "Vence el " + invitation.expiresAt() + " (UTC). La invitación no concede acceso hasta que la aceptes.\n"
+                + "La invitación no vence y no concede acceso hasta que la aceptes.\n"
                 + "Si tu cuenta es nueva, recibirás por separado las instrucciones de acceso administradas por Cognito.\n"
                 + "Si no esperabas esta invitación, no la aceptes.\n";
     }

@@ -62,6 +62,8 @@ class InvitationAwsConfiguration {
         }
     }
     private static class DisabledGateway implements InvitationGateway {
+        @Override public boolean welcomeAvailable(Invitation invitation) { throw new DeliveryUnavailable(); }
+        @Override public String resendWelcome(Invitation invitation) { throw new DeliveryUnavailable(); }
         @Override public Account provision(Person person) { throw new DeliveryUnavailable(); }
         @Override public String sendWelcomeIfRequired(Invitation invitation) { throw new DeliveryUnavailable(); }
         @Override public String sendInvitation(Invitation invitation) { throw new DeliveryUnavailable(); }

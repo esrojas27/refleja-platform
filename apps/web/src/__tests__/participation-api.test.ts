@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fetchAuthSession } from "aws-amplify/auth";
 import { acceptInvitation, createEnrollment, getMyProgram, listEnrollments, listInvitations, listMyPrograms,
-  retryInvitationDelivery, sendProgramInvitations, ParticipationRequestError, deliveryMessage, myProgramsPath } from "@/lib/participation/participation-api";
+  retryInvitationDelivery, sendProgramInvitations, getWelcomeAvailability,resendParticipantWelcome,ParticipationRequestError, deliveryMessage, myProgramsPath } from "@/lib/participation/participation-api";
 
 vi.mock("aws-amplify/auth", () => ({ fetchAuthSession: vi.fn() }));
 const input = { email: "participant@example.test", firstName: "Ana", lastName: "Prueba", role: "COLLABORATOR" as const };
@@ -33,6 +33,13 @@ it("lists own invitations directly without calling /me or accepting on GET", asy
   await listInvitations(1);
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(fetcher).toHaveBeenCalledWith("http://localhost:8082/api/v1/invitations?page=1&size=20", expect.objectContaining({ method: "GET", body: undefined }));
+});
+it("checks welcome state without sending and requires an explicit confirmed scoped POST",async()=>{
+ const fetcher=vi.fn().mockImplementation(()=>Promise.resolve(new Response('{"available":true}')));vi.stubGlobal("fetch",fetcher);
+ await getWelcomeAvailability("org/a","program/b","person/c");await resendParticipantWelcome("org/a","program/b","person/c");
+ expect(fetcher.mock.calls[0][0]).toBe("http://localhost:8082/api/v1/organizations/org%2Fa/programs/program%2Fb/enrollments/person%2Fc/welcome");
+ expect(fetcher.mock.calls[0][1]).toMatchObject({method:"GET",body:undefined,cache:"no-store"});
+ expect(fetcher.mock.calls[1][1]).toMatchObject({method:"POST",body:'{"confirmed":true}',headers:{Authorization:"Bearer test-access"}});
 });
 it("sends program invitations with one explicit scoped POST and no recipient identity fields", async () => {
   const fetcher = vi.fn().mockResolvedValue(new Response('{"sent":23,"failed":0,"inProgress":0,"skipped":1}'));
