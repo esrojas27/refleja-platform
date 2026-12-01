@@ -91,11 +91,11 @@ class ActivityReminderIntegrationTests extends PostgreSqlIntegrationTestSupport 
     }
     @Test void sendsOneOwnSummaryAndRetryDoesNotRepeatTheExternalSideEffect()throws Exception{
         var overview=preview();assertThat(overview.path("items").size()).isEqualTo(1);
-        assertThat(overview.path("items").get(0).path("items").size()).isEqualTo(2);
+        assertThat(overview.path("items").get(0).path("items").size()).isEqualTo(1);
         var command=UUID.randomUUID();var fingerprint=fingerprint();send(command,fingerprint,"SENT");send(command,fingerprint,"SENT");
         var captor=ArgumentCaptor.forClass(ParticipantReminderMail.Message.class);verify(mail,times(1)).send(captor.capture());
         assertThat(captor.getValue().email()).isEqualTo(person+"@example.test");
-        assertThat(captor.getValue().name()).isEqualTo("Juan Pérez");assertThat(captor.getValue().items()).hasSize(2);
+        assertThat(captor.getValue().name()).isEqualTo("Juan Pérez");assertThat(captor.getValue().items()).hasSize(1);
         assertThat(preview().path("items").get(0).path("lastAttempt").path("status").asText()).isEqualTo("SENT");
         // No cooldown: a new explicit consultant command may send again immediately.
         send(UUID.randomUUID(),fingerprint,"SENT");verify(mail,times(2)).send(any());

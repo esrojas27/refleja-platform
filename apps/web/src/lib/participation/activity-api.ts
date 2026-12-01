@@ -29,6 +29,7 @@ export type AssignedActivity = Omit<ProgramActivity, "assignees"> & {
   submittedAt: string | null; reviewComment: string | null; reviewedAt: string | null;
   assignmentVersion: number; survey: ActivitySurvey | null; completionPercentage: number;
   answers?: ActivitySurveyAnswerInput[]; sessionProgressPercentage?: number; sessionObjective?: string | null;
+  sequenceLocked?: boolean; lockReason?: string | null; sessionSequenceLocked?: boolean;
 };
 export type ActivityInput = {
   sessionId: string; title: string; instructions: string; youtubeUrl: string | null; dueDate?: string;
@@ -48,8 +49,8 @@ export function compareAssignedActivityOrder(left: AssignedActivity, right: Assi
 }
 
 export function needsCollaboratorAction(activity: AssignedActivity) {
-  return activity.assignmentStatus === "ASSIGNED"
-    || activity.assignmentStatus === "CHANGES_REQUESTED";
+  return !activity.sequenceLocked && (activity.assignmentStatus === "ASSIGNED"
+    || activity.assignmentStatus === "CHANGES_REQUESTED");
 }
 
 export function pendingAssignedActivities(activities: AssignedActivity[]) {
@@ -148,6 +149,7 @@ export function activityErrorMessage(error: unknown) {
   const status = error instanceof ActivityRequestError ? error.status : 0;
   const code = error instanceof ActivityRequestError ? error.code : undefined;
   const message = code === "PROGRAM_NOT_ACTIVE" ? "El programa no está activo. Actualiza la página para consultar su estado."
+    : code === "ACTIVITY_SEQUENCE_LOCKED" || code === "SESSION_SEQUENCE_LOCKED" ? "Completa el paso anterior de tu recorrido antes de continuar. Actualiza las actividades para ver el siguiente paso disponible."
     : code === "SESSION_ALREADY_COMPLETED" ? "La sesión ya fue completada. No permite correcciones ni nuevas actividades."
     : code === "SESSION_CLOSURE_STARTED" ? "El cierre ya comenzó. Su comentario y encuesta están protegidos."
     : code === "PROGRAM_READ_ONLY" ? "El programa está cerrado y solo permite consulta."

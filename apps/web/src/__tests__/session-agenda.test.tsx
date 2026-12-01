@@ -1,14 +1,23 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ScheduleForm, SessionAgendaArea } from "@/components/programs/session-agenda";
-import { listSessionAgenda, scheduleSession, type SessionAgenda } from "@/lib/participation/session-schedule-api";
-vi.mock("@/lib/participation/session-schedule-api", async original => ({ ...await original<typeof import("@/lib/participation/session-schedule-api")>(), listSessionAgenda: vi.fn(), scheduleSession: vi.fn(), sessionHistory: vi.fn() }));
+import { MySessionAgenda } from "@/components/participation/my-session-agenda";
+import { listSessionAgenda, listOwnedSessions, scheduleSession, type SessionAgenda } from "@/lib/participation/session-schedule-api";
+vi.mock("@/lib/participation/session-schedule-api", async original => ({ ...await original<typeof import("@/lib/participation/session-schedule-api")>(), listSessionAgenda: vi.fn(), listOwnedSessions:vi.fn(), scheduleSession: vi.fn(), sessionHistory: vi.fn() }));
 const first={enrollmentId:"one",email:"ana@example.test",name:"Ana",status:"ACTIVE",enabled:true,scheduledDate:null,version:null};
 const agenda:SessionAgenda={canEdit:true,today:"2026-10-23",startDate:"2026-10-23",endDate:"2026-11-23",items:[{
   session:{id:"session",moduleId:"dimension",dimensionName:"Interior",name:"Sesión inicial",objective:"Objetivo",dimensionPosition:1,position:1},
   participants:[first,{...first,enrollmentId:"two",name:"Bea",email:"bea@example.test"}]}]};
 beforeEach(()=>{vi.mocked(listSessionAgenda).mockResolvedValue(agenda);vi.mocked(scheduleSession).mockResolvedValue(agenda);});
 afterEach(()=>{cleanup();vi.resetAllMocks();});
+it("shows the physical appointment without activity-blocking notices even with an older agenda response",async()=>{
+ const appointment={session:{...agenda.items[0].session,description:"Encuentro presencial con tu consultor"},scheduledDate:"2026-12-10",
+   sequenceLocked:true,lockReason:"Completa la sesión anterior para continuar."};
+ vi.mocked(listOwnedSessions).mockResolvedValue([appointment]);
+ render(<MySessionAgenda programId="program"/>);
+ await screen.findByText("2026-12-10");expect(screen.getByText("Encuentro presencial con tu consultor")).toBeTruthy();
+ expect(screen.queryByText(/bloquead|Completa la sesión anterior/i)).toBeNull();
+});
 it.each([
  ["SESSION_MISSING_ACTIVITIES","Faltan actividades"],
  ["SESSION_MISSING_ACTIVITY_FORM","Falta configurar el formulario"],

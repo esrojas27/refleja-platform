@@ -33,15 +33,17 @@ public class ActivityEvaluationService {
     private final ActivityAssignments assignments;
     private final OrganizationTenantContext tenantContext;
     private final SessionForms sessionForms;
+    private final ProgramJourney journey;
 
     ActivityEvaluationService(OrganizationAccess organizationAccess, ProgramDirectory programs,
             ProgramActivities activities, ActivityEvaluations evaluations, ActivityEvaluationResponses responses,
             CollaboratorAccess collaboratorAccess, Enrollments enrollments, ActivityAssignments assignments,
-            OrganizationTenantContext tenantContext, SessionForms sessionForms) {
+            OrganizationTenantContext tenantContext, SessionForms sessionForms,ProgramJourney journey) {
         this.organizationAccess = organizationAccess; this.programs = programs; this.activities = activities;
         this.evaluations = evaluations; this.responses = responses; this.collaboratorAccess = collaboratorAccess;
         this.enrollments = enrollments; this.assignments = assignments; this.tenantContext = tenantContext;
         this.sessionForms=sessionForms;
+        this.journey=journey;
     }
 
     @Transactional
@@ -78,6 +80,7 @@ public class ActivityEvaluationService {
     public SurveySubmission submit(String subject, UUID programId, UUID activityId,
             List<ActivityEvaluationResponses.AnswerInput> input, long version, Map<UUID, byte[]> uploads, String requestId) {
         var owned = authorizeOwned(subject, programId, activityId, requestId);
+        journey.requireActivity(owned.organizationId(),programId,owned.enrollmentId(),activityId);
         var evaluation = evaluations.find(owned.organizationId(), programId, activityId)
                 .orElseThrow(ProgramActivities.Missing::new);
         var activity=activities.findAll(owned.organizationId(),programId,List.of(activityId)).stream().findFirst().orElseThrow(ActivityAssignmentNotFound::new);

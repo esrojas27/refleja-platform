@@ -36,11 +36,12 @@ public class ActivityService {
     private final ActivityEvaluationResponses evaluationResponses;
     private final OrganizationTenantContext tenantContext;
     private final SessionForms sessionForms;
+    private final ProgramJourney journey;
 
     ActivityService(OrganizationAccess organizationAccess, CollaboratorAccess collaboratorAccess,
             CollaboratorInvitations participants, ProgramDirectory programs, ProgramActivities activities,
             Enrollments enrollments, ActivityAssignments assignments, ActivityEvaluations evaluations,
-            ActivityEvaluationResponses evaluationResponses, OrganizationTenantContext tenantContext,SessionForms sessionForms) {
+            ActivityEvaluationResponses evaluationResponses, OrganizationTenantContext tenantContext,SessionForms sessionForms,ProgramJourney journey) {
         this.organizationAccess = organizationAccess;
         this.collaboratorAccess = collaboratorAccess;
         this.participants = participants;
@@ -52,6 +53,7 @@ public class ActivityService {
         this.evaluationResponses = evaluationResponses;
         this.tenantContext = tenantContext;
         this.sessionForms=sessionForms;
+        this.journey=journey;
     }
 
     @Transactional
@@ -115,9 +117,10 @@ public class ActivityService {
                     .collect(java.util.stream.Collectors.toMap(ActivityEvaluations.Evaluation::activityId, value -> value));
             var completedAt = evaluationResponses.completedAtByAssignments(membership.organizationId(), programId,
                     ownedAssignments.stream().map(ActivityAssignments.Data::id).toList());
+            var access=journey.read(membership.organizationId(),programId,enrollment.get().id());
             return definitions.stream().map(activity -> assignedResponse(activity,
                     assignmentsByActivity.get(activity.id()), Optional.ofNullable(evaluationsByActivity.get(activity.id())),
-                    completedAt.get(assignmentsByActivity.get(activity.id()).id()))).toList();
+                    completedAt.get(assignmentsByActivity.get(activity.id()).id()),access.activity(activity.id()))).toList();
         }
         denied(context.userId(), null, programId, "VIEW_ASSIGNED_ACTIVITIES", requestId);
         throw new MyProgramNotFound();
@@ -209,18 +212,19 @@ public class ActivityService {
 
     private AssignedActivityResponse assignedResponse(ProgramActivities.Activity activity,
             ActivityAssignments.Data assignment, Optional<ActivityEvaluations.Evaluation> evaluation,
-            Instant surveyCompletedAt) {
+            Instant surveyCompletedAt,ProgramJourney.Access access) {
         return new AssignedActivityResponse(activity.id(), activity.organizationId(), activity.programId(),
                 activity.moduleId(), activity.sessionId(), activity.dimensionName(), activity.dimensionPosition(),
                 activity.sessionName(), activity.sessionPosition(),
-                activity.title(), activity.instructions(), activity.youtubeUrl(), assignment.dueDate(),
+                activity.title(), access.locked()?"":activity.instructions(), access.locked()?null:activity.youtubeUrl(), assignment.dueDate(),
                 activity.position(), activity.version(), assignment.id(), assignment.status(),
                 assignment.responseText(), assignment.submittedAt(), assignment.reviewComment(),
                 assignment.reviewedAt(), assignment.version(),
-                evaluation.map(value -> survey(value, assignment, surveyCompletedAt)).orElse(null),
+                access.locked()?null:evaluation.map(value -> survey(value, assignment, surveyCompletedAt)).orElse(null),
                 completionPercentage(evaluation, assignment, surveyCompletedAt),
                 evaluationResponses.findByAssignment(activity.organizationId(),activity.programId(),assignment.id()).map(ActivityEvaluationResponses.Response::answers).orElse(List.of()),
-                sessionForms.state(activity.organizationId(),activity.programId(),activity.sessionId(),assignment.enrollmentId()).percentage(), activity.sessionObjective());
+                sessionForms.state(activity.organizationId(),activity.programId(),activity.sessionId(),assignment.enrollmentId()).percentage(), access.locked()?null:activity.sessionObjective(),
+                access.locked(),access.reason(),access.sessionLocked());
     }
 
     private static SurveyResponse survey(ActivityEvaluations.Evaluation evaluation,
@@ -278,7 +282,8 @@ public class ActivityService {
             String youtubeUrl, LocalDate dueDate, int position, long version,
             UUID assignmentId, String assignmentStatus, String responseText, Instant submittedAt,
             String reviewComment, Instant reviewedAt, long assignmentVersion,
-            SurveyResponse survey, int completionPercentage,List<ActivityEvaluationResponses.Answer> answers,double sessionProgressPercentage, String sessionObjective) {}
+            SurveyResponse survey, int completionPercentage,List<ActivityEvaluationResponses.Answer> answers,double sessionProgressPercentage, String sessionObjective,
+            boolean sequenceLocked,String lockReason,boolean sessionSequenceLocked) {}
     public record SurveyResponse(UUID id, String title, String instructions,
             List<SurveyQuestionResponse> questions, String status, Instant completedAt) {
         public SurveyResponse { questions = List.copyOf(questions); }

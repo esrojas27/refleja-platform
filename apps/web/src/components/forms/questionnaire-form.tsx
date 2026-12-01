@@ -6,9 +6,9 @@ import { tableAnswerError } from "@/lib/forms/table-question";
 import { SurveyQuestionInput } from "./survey-question-input";
 import { MIN_WORD_SELECTIONS, MAX_WORD_SELECTIONS, WORD_SELECTION_HELP, type FormQuestion } from "@/lib/forms/question-catalog";
 import type { ActivitySurveyAnswerInput } from "@/lib/participation/activity-api";
-export function QuestionnaireForm({title,instructions,questions,initialAnswers=[],submitLabel,onSend,programId}:{
+export function QuestionnaireForm({title,instructions,questions,initialAnswers=[],submitLabel,onSend,programId,embedded=false}:{
   title:string;instructions:string|null;questions:FormQuestion[];initialAnswers?:ActivitySurveyAnswerInput[];
-  submitLabel:string;programId?:string;onSend:(answers:ActivitySurveyAnswerInput[])=>Promise<void>;
+  submitLabel:string;programId?:string;embedded?:boolean;onSend:(answers:ActivitySurveyAnswerInput[])=>Promise<void>;
 }){
  const [answers,setAnswers]=useState<Record<string,string[]>>(()=>Object.fromEntries(initialAnswers.map(a=>[a.questionId,a.values])));
  const [images,setImages]=useState<Record<string,File | undefined>>({});
@@ -30,9 +30,9 @@ export function QuestionnaireForm({title,instructions,questions,initialAnswers=[
   catch(error){setMessage(error instanceof Error?error.message:"No fue posible enviar. Inténtalo de nuevo.");}
   finally{writing.current=false;setPending(false);}
  }
- return <form aria-label={title} noValidate onSubmit={submit} className="mt-5 rounded-2xl border border-border bg-card p-4 sm:p-5">
+ return <form aria-label={title} noValidate onSubmit={submit} className={embedded?"mt-6":"mt-5 rounded-2xl border border-border bg-card p-4 sm:p-5"}>
   <h4 className="text-lg font-semibold">{title}</h4>{instructions&&<p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{instructions}</p>}
-  <ol className="mt-5 space-y-5">{questions.map((q,index)=><li key={q.id} className="rounded-xl border border-border p-4">
+  <ol className="mt-5 space-y-5">{questions.map((q,index)=><li key={q.id} className={embedded?"rounded-xl bg-muted/30 p-4":"rounded-xl border border-border p-4"}>
    <fieldset aria-invalid={invalid.includes(q.id)||undefined} aria-describedby={invalid.includes(q.id)?`survey-error-${q.id}`:undefined}>
     <legend className="font-medium">{index+1}. {q.prompt}</legend>{q.type === "IMAGE" ? <ActivityImageInput
      id={`survey-question-${q.id}`} prompt={q.prompt} file={images[q.id]} imageId={answers[q.id]?.[0]} programId={programId} disabled={pending}

@@ -19,13 +19,16 @@ public class SessionClosureService {
     private final OrganizationTenantContext tenant;private final ProgramDirectory programs;
     private final ProgramContent content;private final Enrollments enrollments;private final SessionSchedules schedules;
     private final ActivityEvaluations forms;private final ActivityEvaluationResponses responses;private final SessionForms closures;
+    private final ProgramJourney journey;
     SessionClosureService(OrganizationAccess access,CollaboratorAccess collaborators,OrganizationTenantContext tenant,ProgramDirectory programs,
-        ProgramContent content,Enrollments enrollments,SessionSchedules schedules,ActivityEvaluations forms,ActivityEvaluationResponses responses,SessionForms closures){
+        ProgramContent content,Enrollments enrollments,SessionSchedules schedules,ActivityEvaluations forms,ActivityEvaluationResponses responses,SessionForms closures,ProgramJourney journey){
         this.access=access;this.collaborators=collaborators;this.tenant=tenant;this.programs=programs;this.content=content;this.enrollments=enrollments;
         this.schedules=schedules;this.forms=forms;this.responses=responses;this.closures=closures;
+        this.journey=journey;
     }
     public record Closure(UUID sessionId,String sessionName,String dimensionName,String status,String closingComment,
-        int activityCount,int submittedCount,double completionPercentage,ActivityEvaluations.Evaluation survey,List<ActivityEvaluationResponses.Answer> answers){}
+        int activityCount,int submittedCount,double completionPercentage,ActivityEvaluations.Evaluation survey,List<ActivityEvaluationResponses.Answer> answers,
+        boolean sequenceLocked,String lockReason){}
     public record Configuration(List<ActivityEvaluations.Evaluation> items,List<UUID> closedSessionIds,List<UUID> startedSessionIds){}
     public Configuration definitions(String subject,UUID org,UUID program){
         consultant(subject,org,program,false);var items=forms.listForSessions(org,program);
@@ -43,7 +46,8 @@ public class SessionClosureService {
     public List<Closure> owned(String subject,UUID program){
         var owner=owner(subject,program,false);
         if(!programs.find(owner.org(),program).orElseThrow(MyProgramNotFound::new).activated()) return List.of();
-        return schedules.owned(owner.org(),program,owner.enrollment()).stream().map(s->view(owner,program,s)).toList();
+        var access=journey.read(owner.org(),program,owner.enrollment());
+        return schedules.owned(owner.org(),program,owner.enrollment()).stream().map(s->view(owner,program,s,access.session(s.session().id()))).toList();
     }
     @Transactional public Closure acknowledge(String subject,UUID program,UUID session,String requestId){
         var owner=owner(subject,program,true);var scheduled=scheduled(owner,program,session);
@@ -62,14 +66,19 @@ public class SessionClosureService {
         return view(owner,program,scheduled);
     }
     private Closure view(Owner owner,UUID program,SessionSchedules.OwnedSession scheduled){
+        return view(owner,program,scheduled,journey.read(owner.org(),program,owner.enrollment()).session(scheduled.session().id()));
+    }
+    private Closure view(Owner owner,UUID program,SessionSchedules.OwnedSession scheduled,ProgramJourney.Access access){
         var s=scheduled.session();var state=closures.state(owner.org(),program,s.id(),owner.enrollment());
         String status=state.completed()?"COMPLETED":!state.readyToClose()?"LOCKED":state.acknowledged()?"PENDING":"COMMENT";
-        var survey=state.readyToClose()&&state.acknowledged()?forms.findForSession(owner.org(),program,s.id()).orElse(null):null;
+        if(access.locked())status="LOCKED";
+        var survey=!access.locked()&&state.readyToClose()&&state.acknowledged()?forms.findForSession(owner.org(),program,s.id()).orElse(null):null;
         var answer=responses.findForSession(owner.org(),program,s.id(),owner.enrollment());
-        return new Closure(s.id(),s.name(),s.dimensionName(),status,state.readyToClose()?s.objective():null,state.activityCount(),state.submittedCount(),state.percentage(),survey,
-            answer.map(ActivityEvaluationResponses.Response::answers).orElse(List.of()));
+        return new Closure(s.id(),s.name(),s.dimensionName(),status,!access.locked()&&state.readyToClose()?s.objective():null,state.activityCount(),state.submittedCount(),state.percentage(),survey,
+            answer.map(ActivityEvaluationResponses.Response::answers).orElse(List.of()),access.locked(),access.reason());
     }
     private void requireAllSubmitted(Owner owner,UUID program,UUID session){
+        journey.requireSession(owner.org(),program,owner.enrollment(),session);
         var missing=closures.missing(owner.org(),program,session);
         if(!missing.isEmpty()) throw new ProgramContent.Conflict(missing);
         if(!closures.state(owner.org(),program,session,owner.enrollment()).readyToClose()) throw new ProgramContent.Conflict("SESSION_ACTIVITIES_PENDING");

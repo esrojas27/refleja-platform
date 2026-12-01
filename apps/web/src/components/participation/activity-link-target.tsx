@@ -2,9 +2,20 @@
 
 import { useEffect } from "react";
 
+export function revealJourneyTarget(id: string) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement && parent.dataset.locked !== "true") parent.open = true;
+  }
+  target.scrollIntoView?.({ block: "start" });
+  target.focus({ preventScroll: true });
+}
+
 export function revealActivityTarget(activityId: string) {
   const target = document.getElementById(`activity-${activityId}`);
   const details = target?.querySelector("details");
+  revealJourneyTarget(`activity-${activityId}`);
   if (!target || !details) return;
   details.open = true;
   target.scrollIntoView?.({ block: "start" });

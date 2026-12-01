@@ -54,8 +54,8 @@ async function openAssignedActivity() {
   const titles = await screen.findAllByText("Reflexión inicial", { exact: true });
   const summary = titles.map(element => element.closest("summary")).find(Boolean);
   expect(summary).not.toBeNull();
-  expect(summary!.parentElement?.parentElement?.closest("details")).toBeNull();
-  fireEvent.click(summary!);
+  expect(summary!.parentElement?.parentElement?.closest("details")).not.toBeNull();
+  if(!(summary!.parentElement as HTMLDetailsElement).open)fireEvent.click(summary!);
   expect((summary!.parentElement as HTMLDetailsElement).open).toBe(true);
 }
 
@@ -130,10 +130,10 @@ it("opens the program summary with progress without requesting participant ident
   expect(listMyProgramActivities).toHaveBeenCalledWith("program-a", expect.any(AbortSignal));
 });
 
-it("lists activities directly and opens the full activity in one click without dimension or session dropdowns", async () => {
+it("organizes activities by dimension and session and opens the activity without extra navigation", async () => {
   render(<MyProgramArea mode="activities" programId="program-a" />);
   expect((await screen.findAllByText("Reflexión inicial")).length).toBe(2);
-  const list = screen.getByRole("list", { name: "Actividades de tu programa" });
+  const list = screen.getByRole("list", { name: "Actividades de Autoconocimiento" });
   expect(within(list).getByText("Interior · Autoconocimiento")).toBeTruthy();
   expect(list.querySelectorAll("details")).toHaveLength(1);
   expect(list.querySelector("details")?.open).toBe(false);
@@ -147,8 +147,7 @@ it("lists activities directly and opens the full activity in one click without d
 
 it("opens the next activity directly and reopens it even when its shortcut was already used", async () => {
   render(<MyProgramArea mode="activities" programId="program-a" />);
-  const start = await screen.findByRole("link", { name: "Comenzar actividad" });
-  expect(start.getAttribute("href")).toBe("#activity-activity-a");
+  const start = await screen.findByRole("button", { name: "Continuar mi recorrido" });
   fireEvent.click(start);
   const response=screen.getByLabelText("Respuesta a ¿Qué aprendiste?");
   const details=response.closest("details")!;
@@ -184,12 +183,11 @@ it("highlights the first actionable activity in program structure order instead 
 
   render(<MyProgramArea mode="activities" programId="program-a" />);
 
-  const notice = await screen.findByRole("complementary", { name: "Tu próxima actividad" });
+  const notice = await screen.findByRole("complementary", { name: "Tu próximo paso" });
   expect(within(notice).getByText("Primera pendiente")).toBeTruthy();
   expect(within(notice).queryByText("Pendiente posterior")).toBeNull();
-  expect(within(notice).getByText(/Después de esta tienes 1 actividad pendiente/)).toBeTruthy();
-  const list=screen.getByRole("list",{name:"Actividades de tu programa"});
-  expect(Array.from(list.children).map(item=>item.id)).toEqual(["activity-activity-completed","activity-activity-first","activity-activity-later"]);
+  const list=screen.getByRole("list",{name:"Dimensiones de tu programa"});
+  expect(Array.from(list.querySelectorAll('li[id^="activity-"]')).map(item=>item.id)).toEqual(["activity-activity-completed","activity-activity-first","activity-activity-later"]);
 });
 
 it("shows overdue as a visual activity label without replacing its workflow state", async () => {
@@ -228,7 +226,38 @@ it("prefills a requested correction without permitting unsolicited resubmission"
     assignmentVersion:2,reviewComment:"Amplía tu ejemplo",answers:[{questionId:"question-3",values:["Mi respuesta original"]}]}]});
   render(<MyProgramArea mode="activities" programId="program-a" />);await openAssignedActivity();
   expect((screen.getByLabelText("Respuesta a ¿Qué aprendiste?") as HTMLTextAreaElement).value).toBe("Mi respuesta original");
-  expect(screen.getByText(/Amplía tu ejemplo/)).toBeTruthy();
+  expect(screen.getAllByText(/Amplía tu ejemplo/).length).toBeGreaterThan(0);
+});
+
+it("shows a scheduled later dimension disabled and never mounts its protected form",async()=>{
+  const locked={...assignedActivity,id:"later",moduleId:"module-b",sessionId:"session-b",dimensionName:"Exterior",dimensionPosition:2,
+    sessionName:"Proyección",title:"Actividad bloqueada",instructions:"Instrucciones protegidas",sequenceLocked:true,sessionSequenceLocked:true,
+    lockReason:"Completa el cierre de Autoconocimiento antes de continuar."};
+  vi.mocked(listMyProgramActivities).mockResolvedValue({items:[assignedActivity,locked]});
+  render(<MyProgramArea mode="activities" programId="program-a"/>);
+  await screen.findByText("Exterior");
+  const dimension=screen.getByText("Exterior").closest("details")!;
+  expect(dimension.open).toBe(false);expect(dimension.querySelector("summary")?.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(dimension.querySelector("summary")!);expect(dimension.open).toBe(false);
+  expect(screen.queryByText("Instrucciones protegidas")).toBeNull();
+  expect(document.getElementById("activity-later")?.querySelector("form")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Continuar mi recorrido"}));
+  expect(document.getElementById("activity-activity-a")?.querySelector("details")?.open).toBe(true);
+});
+
+it("keeps corrections visible without disabling another already available activity",async()=>{
+  const correction={...assignedActivity,assignmentStatus:"CHANGES_REQUESTED" as const,submittedAt:"2026-11-30T12:00:00Z",
+    reviewComment:"Incluye un ejemplo concreto",sequenceLocked:false,assignmentVersion:2};
+  const next={...assignedActivity,id:"activity-next",title:"Siguiente actividad",position:2,sequenceLocked:false};
+  vi.mocked(listMyProgramActivities).mockResolvedValue({items:[correction,next]});
+  render(<MyProgramArea mode="activities" programId="program-a"/>);
+  const attention=await screen.findByRole("complementary",{name:"Correcciones que requieren tu atención"});
+  expect(within(attention).getByText("Incluye un ejemplo concreto")).toBeTruthy();
+  fireEvent.click(within(attention).getByRole("button",{name:"Ver corrección de Reflexión inicial"}));
+  expect(document.getElementById("activity-activity-a")?.querySelector("details")?.open).toBe(true);
+  const second=document.getElementById("activity-activity-next")!;
+  fireEvent.click(second.querySelector("summary")!);
+  expect(second.querySelector("details")?.open).toBe(true);expect(second.querySelector("form")).not.toBeNull();
 });
 
 it.each([

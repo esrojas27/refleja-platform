@@ -5,6 +5,7 @@ import { SessionObjectiveHint } from "@/components/participation/session-objecti
 import { ActivityVideo } from "@/components/participation/activity-video";
 import { ArrowRight, ChevronDown, Flag } from "lucide-react";
 import { useEffect, useState } from "react";
+import { listMySessionClosures, type SessionClosure } from "@/lib/participation/session-closure-api";
 
 import {
   getMyProgram,
@@ -22,7 +23,7 @@ import { ActivityStatusBadges, CollaboratorProgressOverview } from "@/components
 import { ActivitySurveyForm } from "@/components/participation/activity-survey-form";
 import { QuestionnaireAnswers } from "@/components/forms/questionnaire-form";
 import { SessionClosuresArea } from "@/components/participation/session-closures-area";
-import { ActivityLinkTarget, revealActivityTarget } from "@/components/participation/activity-link-target";
+import { ActivityLinkTarget, revealActivityTarget, revealJourneyTarget } from "@/components/participation/activity-link-target";
 import { programStateMessage, programStatusLabels } from "@/lib/programs/program-lifecycle";
 
 const button = "rti-button-secondary";
@@ -134,6 +135,8 @@ function AssignedActivityList({ programId, section, programStatus, enrollmentSta
   const shared = useCollaboratorActivities();
   const [localActivities, setLocalActivities] = useState<AssignedActivity[]>();
   const [localMessage, setLocalMessage] = useState("Cargando actividades asignadas…");
+  const [refresh,setRefresh]=useState(0);
+  useEffect(()=>{const reload=()=>setRefresh(v=>v+1);window.addEventListener("rti:session-work-changed",reload);return()=>window.removeEventListener("rti:session-work-changed",reload);},[]);
   const activities = shared?.activities ?? localActivities;
   const message = shared?.message ?? localMessage;
 
@@ -148,7 +151,7 @@ function AssignedActivityList({ programId, section, programStatus, enrollmentSta
       if (!controller.signal.aborted) setLocalMessage(activityErrorMessage(error));
     });
     return () => controller.abort();
-  }, [programId, shared]);
+  }, [programId, shared,refresh]);
 
   function updateActivity(updated: AssignedActivity) {
     if (shared) shared.updateActivity(updated);
@@ -158,65 +161,107 @@ function AssignedActivityList({ programId, section, programStatus, enrollmentSta
   return <div className="space-y-8">
     {section === "summary" && !preparing && activities && <CollaboratorProgressOverview activities={activities} />}
     {section === "activities" && <section aria-labelledby="assigned-activities-title">
-    {!readOnly && activities && activities.length > 0 && <NextActivityNotice activities={activities} />}
     <h2 id="assigned-activities-title" className="text-xl font-semibold">Actividades asignadas</h2>
     {!preparing && message && <p role="status" className="mt-3 rounded-2xl bg-muted/60 px-4 py-3 text-sm">{message}</p>}
     {!preparing && activities && activities.length > 0 && <div className="mt-4 space-y-4">
       <ActivityLinkTarget key={programId} />
-      <p className="text-sm text-muted-foreground">Elige una actividad para empezar. Están ordenadas según el recorrido de tu programa.</p>
-      <ol aria-label="Actividades de tu programa" className="space-y-4">
-        {[...activities].sort(compareAssignedActivityOrder).map(activity => <AssignedActivityAccordion key={activity.id} programId={programId}
-          activity={activity} readOnly={readOnly} onSubmitted={updateActivity} />)}
-      </ol>
+      <GuidedJourney activities={activities} programId={programId} readOnly={readOnly} onSubmitted={updateActivity} />
     </div>}
     </section>}
-    {section === "activities" && !preparing && <SessionClosuresArea programId={programId} readOnly={readOnly} />}
   </div>;
 }
 
-function NextActivityNotice({ activities }: { activities: AssignedActivity[] }) {
-  const pending = pendingAssignedActivities(activities);
-  const next = pending[0];
-  if (!next) return <aside aria-label="Estado de tus actividades"
-    className="mb-6 rounded-2xl border border-border bg-[var(--brand-mist)] px-5 py-4">
-    <p className="rti-kicker">Formularios enviados</p>
-    <p className="mt-2 font-semibold">No tienes actividades pendientes por completar.</p>
-    <p className="mt-2 text-sm text-muted-foreground">Revisa abajo si tienes una encuesta de cierre de sesión pendiente.</p>
-  </aside>;
-
-  const nextStep = next.assignmentStatus === "CHANGES_REQUESTED" ? "Realiza los cambios solicitados"
-      : "Completa esta actividad";
-  return <aside aria-label="Tu próxima actividad"
-    className="mb-6 overflow-hidden rounded-2xl border border-[var(--brand-pink)] bg-[var(--brand-mist)]">
-    <div className="flex gap-4 p-5 sm:p-6">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--brand-black)] text-white">
-        <Flag aria-hidden="true" className="size-5" />
-      </span>
-      <div className="min-w-0">
-        <p className="rti-kicker">Tu próxima actividad</p>
-        <h2 className="mt-2 break-words text-xl font-semibold">{next.title}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {next.dimensionName} · {next.sessionName} · Actividad {next.position}
-        </p>
-        <p className="mt-3 text-sm font-semibold">{nextStep}</p>
-        <p className="mt-1 text-sm text-muted-foreground">Fecha límite: {next.dueDate}</p>
-        {pending.length > 1 && <p className="mt-3 text-xs font-medium text-muted-foreground">
-          Después de esta tienes {pending.length - 1} {pending.length === 2 ? "actividad pendiente" : "actividades pendientes"}.
-        </p>}
-        <a href={`#activity-${next.id}`} onClick={() => revealActivityTarget(next.id)} className="rti-button-primary mt-4">
-          {next.assignmentStatus === "CHANGES_REQUESTED" ? "Corregir actividad" : "Comenzar actividad"}
-          <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
-        </a>
-      </div>
-    </div>
-  </aside>;
+export function GuidedJourney({activities,programId,readOnly,onSubmitted}:{activities:AssignedActivity[];programId:string;readOnly:boolean;onSubmitted:(a:AssignedActivity)=>void}) {
+  const ordered=[...activities].sort(compareAssignedActivityOrder);
+  const sessions=Array.from(new Set(ordered.map(a=>a.sessionId))).map(id=>({id,activities:ordered.filter(a=>a.sessionId===id)}));
+  const dimensions=Array.from(new Set(ordered.map(a=>a.moduleId))).map(id=>({id,activities:ordered.filter(a=>a.moduleId===id),sessions:sessions.filter(s=>s.activities[0].moduleId===id)}));
+  const [closures,setClosures]=useState<SessionClosure[]>([]);const [closureMessage,setClosureMessage]=useState("Cargando cierres de sesión…");
+  const initial=()=>ordered.find(a=>typeof window!=="undefined"&&(window.location.hash===`#activity-${a.id}`||window.location.hash===`#session-closure-${a.sessionId}`)&&!a.sequenceLocked)
+    ??pendingAssignedActivities(ordered)[0]??ordered.find(a=>a.sessionProgressPercentage!==100&&!a.sessionSequenceLocked)??ordered[0];
+  const [expandedDimension,setExpandedDimension]=useState<string|undefined>(()=>initial()?.moduleId);
+  const [expandedSession,setExpandedSession]=useState<string|undefined>(()=>initial()?.sessionId);
+  useEffect(()=>{let controller:AbortController|undefined;
+    const load=()=>{controller?.abort();controller=new AbortController();const signal=controller.signal;
+      listMySessionClosures(programId,signal).then(data=>{if(!signal.aborted){setClosures(data.items);setClosureMessage("");}})
+        .catch(error=>{if(!signal.aborted)setClosureMessage(activityErrorMessage(error));});};
+    load();window.addEventListener("rti:session-work-changed",load);return()=>{controller?.abort();window.removeEventListener("rti:session-work-changed",load);};
+  },[programId]);
+  const attention=ordered.filter(a=>a.assignmentStatus==="CHANGES_REQUESTED");
+  type Step={id:string;activity?:AssignedActivity;session:typeof sessions[number]};
+  let next:Step|undefined;
+  for(const session of sessions){
+    const activity=pendingAssignedActivities(session.activities)[0];
+    if(activity){next={id:`activity-${activity.id}`,activity,session};break;}
+    const closure=closures.find(c=>c.sessionId===session.id);
+    if(closure&&!closure.sequenceLocked&&(closure.status==="COMMENT"||closure.status==="PENDING")){
+      next={id:`session-closure-${session.id}`,session};break;
+    }
+  }
+  function go(step:Step){
+    const first=step.session.activities[0];setExpandedDimension(first.moduleId);setExpandedSession(first.sessionId);
+    window.history.replaceState({},"",`#${step.id}`);
+    if(step.activity)revealActivityTarget(step.activity.id);else revealJourneyTarget(step.id);
+  }
+  useEffect(()=>{
+    const reveal=()=>{const activity=activities.find(a=>window.location.hash===`#activity-${a.id}`||window.location.hash===`#session-closure-${a.sessionId}`);
+      if(activity&&!activity.sequenceLocked){setExpandedDimension(activity.moduleId);setExpandedSession(activity.sessionId);}
+    };window.addEventListener("hashchange",reveal);return()=>window.removeEventListener("hashchange",reveal);
+  },[activities]);
+  const percent=(id:string)=>closures.find(c=>c.sessionId===id)?.completionPercentage??sessions.find(s=>s.id===id)?.activities[0].sessionProgressPercentage??0;
+  return <div className="space-y-5">
+    {!readOnly&&<aside aria-label="Tu próximo paso" className="rounded-2xl border border-border bg-[var(--brand-mist)] p-5 sm:p-6">
+      <div className="flex items-center gap-3"><Flag aria-hidden="true" className="size-5"/><p className="rti-kicker">Tu recorrido, paso a paso</p></div>
+      {next?<><h2 className="mt-3 text-xl font-semibold">{next.activity?.title??"Encuesta de cierre de sesión"}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">{next.session.activities[0].dimensionName} · {next.session.activities[0].sessionName}</p>
+        <p className="mt-2 text-sm">{next.activity?"Envía este formulario para continuar. No necesitas esperar la aprobación del consultor.":"Completa el cierre de esta sesión para habilitar la siguiente."}</p>
+        <button type="button" className="rti-button-primary mt-4" onClick={()=>go(next!)}>Continuar mi recorrido<ArrowRight className="size-4" aria-hidden="true"/></button></>
+        :<p className="mt-3 text-sm">{closureMessage|| (closures.length&&closures.every(c=>c.status==="COMPLETED")?"¡Completaste todas tus sesiones agendadas! Puedes consultar tus respuestas.":"Consulta el estado de tus sesiones. Tu consultor te indicará cuándo haya nuevos pasos disponibles.")}</p>}
+    </aside>}
+    {attention.length>0&&<aside aria-label="Correcciones que requieren tu atención" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
+      <h2 className="font-semibold">Hay actividades que requieren tu atención</h2><p className="mt-2 text-sm">Tu consultor solicitó ajustes. Puedes revisarlos aquí y continuar con otros pasos ya habilitados.</p>
+      <ul className="mt-3 space-y-3">{attention.map(activity=><li key={activity.id} className="rounded-xl bg-white/70 p-3 text-sm">
+        <p className="font-semibold">{activity.dimensionName} · {activity.sessionName} · {activity.title}</p>
+        <p className="mt-2 whitespace-pre-wrap break-words">{activity.reviewComment}</p><button className="rti-button-secondary mt-3" onClick={()=>go({id:`activity-${activity.id}`,activity,session:sessions.find(s=>s.id===activity.sessionId)!})}>Ver corrección de {activity.title}</button>
+      </li>)}</ul></aside>}
+    {closureMessage&&next&&<p role="status" className="text-sm text-muted-foreground">{closureMessage}</p>}
+    <ol aria-label="Dimensiones de tu programa" className="space-y-5">{dimensions.map(dimension=>{
+      const first=dimension.activities[0];const locked=dimension.activities.every(a=>a.sessionSequenceLocked)&&!dimension.activities.some(a=>a.submittedAt);
+      const revision=dimension.activities.some(a=>a.assignmentStatus==="CHANGES_REQUESTED");
+      const progress=Math.round(dimension.sessions.reduce((sum,s)=>sum+percent(s.id),0)/dimension.sessions.length);
+      return <li key={dimension.id}><details data-locked={locked} open={!locked&&expandedDimension===dimension.id}
+        onToggle={event=>{if(event.currentTarget.open&&!locked)setExpandedDimension(dimension.id);else if(expandedDimension===dimension.id)setExpandedDimension(undefined);}}
+        className="rounded-2xl bg-background">
+        <summary aria-disabled={locked} onClick={event=>{if(locked)event.preventDefault();}} className={`cursor-pointer rounded-2xl p-5 ${locked?"bg-muted/60 text-muted-foreground":"bg-[var(--brand-mist)]"}`}>
+          <span className="rti-kicker">Dimensión {first.dimensionPosition}</span><span className="mt-2 block text-xl font-semibold">{first.dimensionName}</span>
+          <span className="mt-2 block text-sm">{locked?"Bloqueada":progress===100?"Completada":`${progress}% completado`} · {dimension.sessions.length} sesiones agendadas</span>
+          {revision&&<span className="mt-2 block text-sm font-semibold text-amber-800">Requiere tu atención</span>}
+          {locked&&<span className="mt-2 block text-sm">{first.lockReason}</span>}
+        </summary>
+        <ol aria-label={`Sesiones de ${first.dimensionName}`} className="mt-5 space-y-6">{dimension.sessions.map(session=>{
+          const head=session.activities[0];const locked=session.activities.every(a=>a.sessionSequenceLocked)&&!session.activities.some(a=>a.submittedAt);
+          return <li key={session.id}><details data-locked={locked} open={!locked&&expandedSession===session.id}
+            onToggle={event=>{if(event.currentTarget.open&&!locked)setExpandedSession(session.id);else if(expandedSession===session.id)setExpandedSession(undefined);}}
+            className="rounded-xl">
+            <summary aria-disabled={locked} onClick={event=>{if(locked)event.preventDefault();}} className={`cursor-pointer rounded-xl bg-muted/40 p-4 ${locked?"text-muted-foreground":""}`}>
+              <span className="block font-semibold">Sesión {head.sessionPosition} · {head.sessionName}</span><span className="mt-1 block text-sm">{locked?"Bloqueada":`${percent(session.id)}% completado`} · {session.activities.length} actividades</span>
+              {locked&&<span className="mt-2 block text-sm">{head.lockReason}</span>}
+            </summary>
+            <div className="mt-5 space-y-6"><ol aria-label={`Actividades de ${head.sessionName}`} className="space-y-5">{session.activities.map(activity=><AssignedActivityAccordion key={activity.id} programId={programId} activity={activity} readOnly={readOnly} onSubmitted={onSubmitted} onContinue={next?()=>go(next!):undefined}/>)}</ol>
+              {expandedSession===session.id&&!locked&&<SessionClosuresArea programId={programId} readOnly={readOnly} sessionId={session.id}/>}</div>
+          </details></li>;
+        })}</ol>
+      </details></li>;
+    })}</ol>
+  </div>;
 }
 
-function AssignedActivityAccordion({ programId, activity, onSubmitted, readOnly }: {
-  programId: string; activity: AssignedActivity; onSubmitted: (activity: AssignedActivity) => void; readOnly: boolean;
+function AssignedActivityAccordion({ programId, activity, onSubmitted, readOnly,onContinue }: {
+  programId: string; activity: AssignedActivity; onSubmitted: (activity: AssignedActivity) => void; readOnly: boolean;onContinue?:()=>void;
 }) {
+  if(activity.sequenceLocked)return <li id={`activity-${activity.id}`} tabIndex={-1} className="rounded-xl border border-border bg-muted/50 p-4 text-sm text-muted-foreground">
+    <p className="font-semibold">{activity.title}</p><p className="mt-2">Actividad bloqueada. {activity.lockReason}</p></li>;
   return <li id={`activity-${activity.id}`} className="scroll-mt-28">
-    <details className="group/activity overflow-hidden rounded-2xl border border-border/70 bg-background">
+    <details className="group/activity rounded-2xl bg-background">
     <summary className="flex cursor-pointer list-none flex-col gap-3 px-4 py-4 marker:hidden focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary sm:flex-row sm:items-center sm:justify-between sm:px-5 [&::-webkit-details-marker]:hidden">
       <span className="min-w-0"><span className="rti-kicker block break-words">{activity.dimensionName} · {activity.sessionName}</span>
         <span className="mt-2 block break-words text-lg font-semibold">{activity.title}</span>
@@ -228,11 +273,12 @@ function AssignedActivityAccordion({ programId, activity, onSubmitted, readOnly 
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform group-open/activity:rotate-180" />
       </span>
     </summary>
-    <div className="border-t border-border/70 p-4">
+    <div className="px-1 pb-4 pt-3 sm:px-2">
       {activity.sessionObjective && <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
         <span>Objetivo de sesión</span><SessionObjectiveHint sessionName={activity.sessionName} objective={activity.sessionObjective} />
       </div>}
       <AssignedActivityCard programId={programId} activity={activity} readOnly={readOnly} onSubmitted={onSubmitted} />
+      {!readOnly&&activity.submittedAt&&onContinue&&<button className="rti-button-primary mt-4" onClick={onContinue}>Continuar al siguiente paso</button>}
     </div>
   </details></li>;
 }

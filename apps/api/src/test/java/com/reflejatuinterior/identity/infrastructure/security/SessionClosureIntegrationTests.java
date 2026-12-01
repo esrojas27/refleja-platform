@@ -141,6 +141,66 @@ class SessionClosureIntegrationTests extends PostgreSqlIntegrationTestSupport {
         jdbcTemplate.update("update rti.enrollments set status='SUSPENDED',suspended_from_status='ACTIVE' where id=?",enrollment);em.clear();
         mvc.perform(get(own()+"/session-closures").header("Authorization",token(person))).andExpect(status().isNotFound());postAs(ack(),person,Map.of()).andExpect(status().isNotFound());
     }
+    private record Scheduled(UUID session,JsonNode activity,JsonNode form,JsonNode closing){}
+    private Scheduled laterSession(UUID module,int position)throws Exception{
+        if(!module.equals(dimension))jdbcTemplate.update("insert into rti.program_modules(id,organization_id,program_id,name,position,created_at,updated_at,version) values(?,?,?,'Exterior',2,now(),now(),0)",module,org,program);
+        var id=UUID.randomUUID();jdbcTemplate.update("insert into rti.program_sessions(id,organization_id,program_id,module_id,name,objective,position,created_at,updated_at,version) values(?,?,?,?,'Sesión posterior','Celebra tu avance',?,now(),now(),0)",id,org,program,module,position);em.clear();
+        var a=tree(postAs(base()+"/activities",consultant,Map.of("sessionId",id,"title","Actividad posterior","instructions","Contenido protegido","position",1)).andExpect(status().isCreated()));
+        var f=form(a);var c=tree(postAs(base()+"/sessions/"+id+"/survey",consultant,definition()).andExpect(status().isOk()));
+        postAs(base()+"/sessions/"+id+"/schedules",consultant,Map.of("scheduledDate",LocalDate.now(ZoneId.of("America/Bogota")).plusDays(8).toString(),"participants",List.of(Map.of("enrollmentId",enrollment)))).andExpect(status().isOk());
+        return new Scheduled(id,a,f,c);
+    }
+    private JsonNode assigned()throws Exception{return tree(mvc.perform(get(own()+"/activities").header("Authorization",token(person))).andExpect(status().isOk())).path("items");}
+    @Test void guidedJourneyLocksActivitiesSessionsAndDimensionsUntilTheirPredecessorsAreSentAndClosed()throws Exception{
+        var a=activity(1);var af=form(a);var b=activity(2);var bf=form(b);var cf=closing();schedule().andExpect(status().isOk());
+        var later=laterSession(dimension,2);var nextDimension=laterSession(UUID.randomUUID(),1);
+        var items=assigned();assertThat(items.get(0).path("sequenceLocked").asBoolean()).isFalse();
+        assertThat(items.get(1).path("sequenceLocked").asBoolean()).isTrue();
+        assertThat(items.get(2).path("sessionSequenceLocked").asBoolean()).isTrue();
+        assertThat(items.get(3).path("sessionSequenceLocked").asBoolean()).isTrue();
+        assertThat(items.get(2).path("instructions").asText()).isEmpty();assertThat(items.get(2).path("survey").isNull()).isTrue();
+        jdbcTemplate.update("update rti.program_sessions set description='Encuentro presencial programado' where id=?",later.session());
+        mvc.perform(get(own()+"/sessions").header("Authorization",token(person))).andExpect(status().isOk())
+            .andExpect(jsonPath("$[1].session.description").value("Encuentro presencial programado"))
+            .andExpect(jsonPath("$[1].sequenceLocked").doesNotExist());
+        submit(b,bf,0,"Intento de salto").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ACTIVITY_SEQUENCE_LOCKED"));
+        submit(later.activity(),later.form(),0,"Salto de sesión").andExpect(status().isConflict());
+        submit(nextDimension.activity(),nextDimension.form(),0,"Salto de dimensión").andExpect(status().isConflict());
+        postAs(own()+"/sessions/"+later.session()+"/closure-acknowledgement",person,Map.of()).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SESSION_SEQUENCE_LOCKED"));
+        submit(a,af,0,"Primera entrega").andExpect(status().isOk());
+        assertThat(assigned().get(1).path("sequenceLocked").asBoolean()).isFalse();
+        submit(b,bf,0,"Segunda entrega").andExpect(status().isOk());
+        assertThat(assigned().get(2).path("sequenceLocked").asBoolean()).isTrue();
+        postAs(ack(),person,Map.of()).andExpect(status().isOk());postAs(close(),person,answers(cf,0,"Cierre 1")).andExpect(status().isOk());
+        assertThat(assigned().get(2).path("sequenceLocked").asBoolean()).isFalse();
+        assertThat(assigned().get(3).path("sequenceLocked").asBoolean()).isTrue();
+        submit(later.activity(),later.form(),0,"Otra sesión").andExpect(status().isOk());
+        postAs(own()+"/sessions/"+later.session()+"/closure-acknowledgement",person,Map.of()).andExpect(status().isOk());
+        postAs(own()+"/sessions/"+later.session()+"/closure-response",person,answers(later.closing(),0,"Cierre 2")).andExpect(status().isOk());
+        assertThat(assigned().get(3).path("sequenceLocked").asBoolean()).isFalse();
+    }
+    @Test void requestedCorrectionsNeverRevokeAlreadyUnlockedActivitiesButMustBeAddressedBeforeSessionClosure()throws Exception{
+        var a=activity(1);var af=form(a);var b=activity(2);var bf=form(b);closing();schedule().andExpect(status().isOk());
+        submit(a,af,0,"Original").andExpect(status().isOk());
+        var assignment=jdbcTemplate.queryForObject("select id from rti.activity_assignments where activity_id=? and enrollment_id=?",UUID.class,UUID.fromString(a.path("id").asText()),enrollment);
+        postAs(base()+"/activities/"+a.path("id").asText()+"/assignments/"+assignment+"/review",consultant,Map.of("decision","REQUEST_CHANGES","comment","Amplía tu ejemplo")).andExpect(status().isOk());
+        var items=assigned();assertThat(items.get(0).path("reviewComment").asText()).isEqualTo("Amplía tu ejemplo");
+        assertThat(items.get(1).path("sequenceLocked").asBoolean()).isFalse();
+        submit(b,bf,0,"Puedo continuar").andExpect(status().isOk());postAs(ack(),person,Map.of()).andExpect(status().isConflict());
+        submit(a,af,2,"Corregida").andExpect(status().isOk());progress("COMMENT",80);
+    }
+    @Test void ignoresUnscheduledSessionsAndRetainsExistingLaterSubmissionsWhenAnEarlierSessionIsScheduled()throws Exception{
+        var a=activity(1);form(a);closing(); // first session is not scheduled for this person
+        var later=laterSession(dimension,2);
+        assertThat(assigned().size()).isEqualTo(1);assertThat(assigned().get(0).path("sequenceLocked").asBoolean()).isFalse();
+        submit(later.activity(),later.form(),0,"Mi entrega conservada").andExpect(status().isOk());
+        schedule().andExpect(status().isOk());var items=assigned();
+        assertThat(items.get(0).path("sequenceLocked").asBoolean()).isFalse();
+        assertThat(items.get(1).path("sequenceLocked").asBoolean()).isFalse();
+        assertThat(items.get(1).path("sessionSequenceLocked").asBoolean()).isTrue();
+        assertThat(items.get(1).path("answers").get(0).path("values").get(0).asText()).isEqualTo("Mi entrega conservada");
+        postAs(own()+"/sessions/"+later.session()+"/closure-acknowledgement",person,Map.of()).andExpect(status().isConflict());
+    }
     private String token(UUID user){
         var now=Instant.now();var claims=JwtClaimsSet.builder().issuer(TEST_COGNITO_ISSUER).subject("cognito-"+user).issuedAt(now).expiresAt(now.plusSeconds(300)).claim("token_use","access").claim("client_id",TEST_COGNITO_CLIENT_ID).build();
         return "Bearer "+encoder.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(),claims)).getTokenValue();

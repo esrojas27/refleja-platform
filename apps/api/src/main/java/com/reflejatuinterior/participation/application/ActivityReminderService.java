@@ -29,13 +29,15 @@ public class ActivityReminderService {
     private final ReminderDeliveries deliveries;
     private final ParticipantReminderMail mail;
     private final TransactionTemplate transactions;
+    private final ProgramJourney journey;
 
     ActivityReminderService(OrganizationAccess access, OrganizationTenantContext tenant, ProgramDirectory programs,
             ProgramActivities activities, ActivityAssignments assignments, SessionSchedules schedules, SessionForms closures,
-            ReminderDeliveries deliveries, ParticipantReminderMail mail, PlatformTransactionManager manager) {
+            ReminderDeliveries deliveries, ParticipantReminderMail mail, PlatformTransactionManager manager,ProgramJourney journey) {
         this.access=access;this.tenant=tenant;this.programs=programs;this.activities=activities;
         this.assignments=assignments;this.schedules=schedules;this.closures=closures;
         this.deliveries=deliveries;this.mail=mail;this.transactions=new TransactionTemplate(manager);
+        this.journey=journey;
     }
     public record Preview(UUID enrollmentId,String name,String email,List<ParticipantReminderMail.Item> items,
                           String fingerprint,ReminderDeliveries.Attempt lastAttempt) {}
@@ -98,9 +100,11 @@ public class ActivityReminderService {
             List<ProgramActivities.Activity> definitions) {
         var items=new ArrayList<ParticipantReminderMail.Item>();
         var owned=assignments.listOwned(org,program,person.enrollmentId());
+        var gates=journey.read(org,program,person.enrollmentId());
         for(var activity:definitions) {
             var assignment=owned.stream().filter(a->a.activityId().equals(activity.id())).findFirst().orElse(null);
             if(assignment==null || !("ASSIGNED".equals(assignment.status()) || "CHANGES_REQUESTED".equals(assignment.status()))) continue;
+            if(gates.activity(activity.id()).locked())continue;
             if(closures.isClosed(org,program,activity.sessionId(),person.enrollmentId())) continue;
             String detail="CHANGES_REQUESTED".equals(assignment.status())?"Tienes una corrección pendiente.":"Formulario pendiente de envío.";
             if(assignment.dueDate()!=null) detail+=" Fecha límite: "+assignment.dueDate()+".";
@@ -108,7 +112,7 @@ public class ActivityReminderService {
         }
         for(var scheduled:schedules.owned(org,program,person.enrollmentId())) {
             var session=scheduled.session();var state=closures.state(org,program,session.id(),person.enrollmentId());
-            if(state.readyToClose()&&!state.completed()&&closures.missing(org,program,session.id()).isEmpty())
+            if(!gates.session(session.id()).locked()&&state.readyToClose()&&!state.completed()&&closures.missing(org,program,session.id()).isEmpty())
                 items.add(new ParticipantReminderMail.Item("SESSION_CLOSURE",session.id(),"Encuesta de cierre",session.name(),
                     "Completa la encuesta de cierre para terminar esta sesión al 100%."));
         }

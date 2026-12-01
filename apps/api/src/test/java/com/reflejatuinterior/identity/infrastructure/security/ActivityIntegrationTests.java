@@ -806,6 +806,17 @@ class ActivityIntegrationTests extends PostgreSqlIntegrationTestSupport {
         var firstSurvey = createResultsSurvey(first);
         sendResults(collaborator, first, firstSurvey, "4", "5", "=1+1", java.util.List.of("Inspirado(a)", "Motivado(a)"));
         sendResults(otherCollaborator, first, firstSurvey, "2", "3", "Aprendí a escuchar", java.util.List.of("Inspirado(a)"));
+        // The reporting fixture follows the same session-closing prerequisite as a real participant.
+        jdbcTemplate.update("update rti.program_sessions set objective='Reconoce tu avance' where id=?",session);
+        var closingResult=mvc.perform(post(consultantPath().replace("/activities","/sessions/"+session+"/survey"))
+            .header("Authorization",token(consultant)).contentType(MediaType.APPLICATION_JSON).content(adminSurveyBody()))
+            .andExpect(status().isOk()).andReturn().getResponse();
+        var closingQuestion=json.readTree(closingResult.getContentAsString()).path("questions").get(0).path("id").asText();
+        var closingPath=collaboratorPath().replace("/activities","/sessions/"+session);
+        mvc.perform(post(closingPath+"/closure-acknowledgement").header("Authorization",token(collaborator))).andExpect(status().isOk());
+        mvc.perform(post(closingPath+"/closure-response").header("Authorization",token(collaborator)).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(java.util.Map.of("answers",java.util.List.of(java.util.Map.of("questionId",closingQuestion,"values",java.util.List.of("Cierre completado")))))))
+            .andExpect(status().isOk());
         var otherDimension = uuid7(0xe21); var otherSession = uuid7(0xe22);
         jdbcTemplate.update("""
                 insert into rti.program_modules (id,organization_id,program_id,name,position,created_at,updated_at,version)

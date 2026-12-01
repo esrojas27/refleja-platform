@@ -14,7 +14,7 @@ export function MySessionAgenda({ programId }: { programId: string }) {
     return()=>controller.abort();
   },[programId,attempt]);
   return <section className="rti-surface p-6 sm:p-8 lg:p-10"><p className="rti-kicker">Tu participación</p><h1 className="mt-2 text-3xl font-semibold">Mi agenda</h1>
-    <p className="mt-3 text-sm text-muted-foreground">Estas son las fechas que tu consultor ha asignado a tus sesiones. Las sesiones sin fecha todavía no están disponibles.</p>
+    <p className="mt-3 text-sm text-muted-foreground">Consulta las fechas de tus sesiones presenciales con tu consultor.</p>
     {message&&<p role="status" className="mt-4 rounded-xl bg-muted p-4 text-sm">{message}</p>}
     <ol className="mt-5 space-y-4">{items?.map(item=><li id={`session-${item.session.id}`} key={item.session.id} className="scroll-mt-24 rounded-2xl border border-border p-5">
       <p className="rti-kicker">{item.session.dimensionName}</p><div className="mt-2 flex items-center gap-2"><h2 className="text-xl font-semibold">{item.session.name}</h2>
