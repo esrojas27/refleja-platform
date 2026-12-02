@@ -34,6 +34,12 @@ it("shows dates and unscheduled people and gives staff read-only access when app
   vi.mocked(listSessionAgenda).mockResolvedValue({...agenda,canEdit:false});
   render(<SessionAgendaArea organizationId="org" programId="program"/>);
   await screen.findByText("Sesión inicial");
+  const participants=screen.getByRole("button",{name:"Ver participantes de Sesión inicial"});
+  expect(participants.getAttribute("aria-expanded")).toBe("false");
+  expect(document.getElementById(participants.getAttribute("aria-controls")!)?.hidden).toBe(true);
+  fireEvent.click(participants);
+  expect(participants.getAttribute("aria-expanded")).toBe("true");
+  expect(document.getElementById(participants.getAttribute("aria-controls")!)?.hidden).toBe(false);
   expect(screen.getAllByText(/Sin agendar · Oculta/)).toHaveLength(2);
   expect(screen.queryByRole("button",{name:"Agendar participantes"})).toBeNull();
 });

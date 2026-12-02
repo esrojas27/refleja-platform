@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, History } from "lucide-react";
+import { CalendarDays, ChevronDown, History } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ProgramModal } from "./program-modal";
@@ -15,6 +15,7 @@ function Agenda({ organizationId, programId, sessionId }: { organizationId: stri
   const [attempt, setAttempt] = useState(0);
   const [editor, setEditor] = useState<string>();
   const [history, setHistory] = useState<{ session: string; person: ScheduledPerson }>();
+  const [expandedSessions, setExpandedSessions] = useState<string[]>([]);
   useEffect(() => {
     const controller = new AbortController();
     listSessionAgenda(organizationId, programId, controller.signal).then(data => {
@@ -27,15 +28,24 @@ function Agenda({ organizationId, programId, sessionId }: { organizationId: stri
     <p className="mt-3 text-sm leading-6 text-muted-foreground">Al agendar participantes se asignan automáticamente las actividades de su sesión, incluidas las que se creen después. Cada persona verá el contenido desde que tenga fecha y acepte su invitación. Las actividades vencen tres días calendario después de su sesión. Al reprogramar se conservan los vencimientos de las entregadas, en revisión y completadas.</p>
     {message && <p role="status" className="mt-4 rounded-xl bg-muted p-4 text-sm">{message}</p>}
     {agenda && <div className="mt-6 space-y-4">{agenda.items.filter(item => !sessionId || item.session.id === sessionId).map(item => <section key={item.session.id} className="rounded-2xl border border-border p-5">
-      <p className="rti-kicker">{item.session.dimensionName}</p><h2 className="mt-2 text-xl font-semibold">{item.session.name}</h2>
+      <p className="rti-kicker">{item.session.dimensionName}</p>
+      <h2 className="mt-2 text-xl font-semibold"><button type="button" className="flex w-full items-center justify-between gap-4 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+        aria-label={`${expandedSessions.includes(item.session.id) ? "Ocultar" : "Ver"} participantes de ${item.session.name}`}
+        aria-expanded={expandedSessions.includes(item.session.id)} aria-controls={`agenda-participants-${item.session.id}`}
+        onClick={() => setExpandedSessions(current => current.includes(item.session.id) ? current.filter(id => id !== item.session.id) : [...current, item.session.id])}>
+        <span className="min-w-0 break-words">{item.session.name}<span className="mt-1 block text-sm font-normal text-muted-foreground">{item.participants.length} {item.participants.length === 1 ? "participante" : "participantes"}</span></span>
+        <ChevronDown aria-hidden="true" className={`size-5 shrink-0 transition-transform ${expandedSessions.includes(item.session.id) ? "rotate-180" : ""}`} />
+      </button></h2>
       {item.missingRequirement&&<p className="mt-3 rounded-xl bg-muted p-3 text-sm">{sessionRequirementMessage(item.missingRequirement)} Completa el contenido antes de agendar.</p>}
       {agenda.canEdit && <button disabled={!!item.missingRequirement} className="rti-button-primary mt-4" onClick={() => setEditor(item.session.id)}>Agendar participantes</button>}
-      {item.participants.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Agrega participantes al programa para asignar sus fechas.</p>}
-      <ul className="mt-4 space-y-3">{item.participants.map(person => <li key={person.enrollmentId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 p-3 text-sm">
+      <div id={`agenda-participants-${item.session.id}`} hidden={!expandedSessions.includes(item.session.id)}>
+        {item.participants.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Agrega participantes al programa para asignar sus fechas.</p>}
+        <ul className="mt-4 space-y-3">{item.participants.map(person => <li key={person.enrollmentId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 p-3 text-sm">
         <div className="min-w-0"><p className="break-words font-medium">{person.name}</p><p className="break-all text-muted-foreground">{person.email}</p>
           <p className="mt-1">{person.scheduledDate ? `Sesión: ${person.scheduledDate}` : "Sin agendar · Oculta para esta persona"}</p></div>
         {person.scheduledDate && <button className="rti-button-secondary gap-2" onClick={() => setHistory({ session: item.session.id, person })}><History aria-hidden="true" className="size-4" />Historial</button>}
-      </li>)}</ul>
+        </li>)}</ul>
+      </div>
     </section>)}</div>}
     <button className="rti-button-secondary mt-5" onClick={() => { setAgenda(undefined); setMessage("Consultando agenda…"); setAttempt(v => v + 1); }}>Actualizar agenda</button>
     <nav className="mt-6 border-t border-border pt-5"><Link href="/account" className="rti-link text-sm">Volver a Cuenta</Link></nav>

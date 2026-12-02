@@ -52,6 +52,9 @@ it("shows only viewing and downloading for a collaborator, leader or HR",async()
   render(<MyParticipantFiles programId="p"/>);
   expect(await screen.findByRole("button",{name:"Ver Mi DISC"})).toBeTruthy();
   expect(screen.getByRole("button",{name:"Descargar Mi DISC"})).toBeTruthy();
+  expect(screen.queryByText(/archivos · Hasta/)).toBeNull();
+  expect(screen.queryByText(/PDF ·/)).toBeNull();
+  expect(screen.queryByText(new RegExp(new Date(file.createdAt).toLocaleDateString("es-CO")))).toBeNull();
   expect(screen.queryByRole("form")).toBeNull();expect(screen.queryByRole("button",{name:"Eliminar Mi DISC"})).toBeNull();
 });
 it("enforces the ten-file limit in the upload controls",async()=>{
