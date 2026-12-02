@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchAuthSession } from "aws-amplify/auth";
-import { createProgram, changeProgramStatus, listPrograms, getProgram, ProgramRequestError } from "@/lib/programs/program-api";
+import { createProgram, changeProgramStatus, listPrograms, getProgram, editProgram, getProgramDeletionPreview, deleteProgram, ProgramRequestError } from "@/lib/programs/program-api";
 
 vi.mock("aws-amplify/auth", () => ({ fetchAuthSession: vi.fn() }));
 const input = { name: "Programa", description: "Descripción", startDate: "2026-09-01", endDate: "2026-12-01" };
@@ -36,6 +36,18 @@ describe("program API", () => {
   it("never calls backend without an access token", async () => {
     vi.mocked(fetchAuthSession).mockResolvedValue({} as never); const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
     await expect(listPrograms("a")).rejects.toMatchObject({ status: 401 }); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("separates editing and deletion contracts and drops extra caller properties", async () => {
+    const fetcher = vi.fn().mockImplementation(() => Promise.resolve(new Response("{}", { status: 200 })));
+    vi.stubGlobal("fetch", fetcher);
+    await editProgram("a", "b", { ...input, version: 2, status: "ACTIVE" } as typeof input & { version: number });
+    await getProgramDeletionPreview("a", "b");
+    const confirmation = { name: "Programa", version: 2, previewToken: "a".repeat(64), confirmed: true };
+    await deleteProgram("a", "b", confirmation);
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: "PUT", body: JSON.stringify({ ...input, version: 2 }) });
+    expect(fetcher.mock.calls[1][0]).toMatch(/\/a\/programs\/b\/deletion-preview$/);
+    expect(fetcher.mock.calls[1][1]).toMatchObject({ method: "GET", cache: "no-store" });
+    expect(fetcher.mock.calls[2][1]).toMatchObject({ method: "POST", body: JSON.stringify(confirmation) });
   });
   it("preserves status but never exposes server messages or unknown fields", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: "VALIDATION_ERROR", message: "secret SQL",

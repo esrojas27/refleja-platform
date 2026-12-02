@@ -26,7 +26,7 @@ export function ProgramStateProvider({ organizationId, programId, pathname, chil
     canEdit: program !== undefined && !isProgramClosed(program.status),
     canExecute: program?.status === "ACTIVE", update: setLoaded }}>
     {program && isProgramClosed(program.status) && <aside className="mb-5 rounded-2xl border border-border bg-muted/50 p-4 text-sm">
-      <strong>{programStatusLabels[program.status]} · Solo consulta.</strong> Se conservan el contenido, las personas, las entregas y el progreso.
+      <strong>{programStatusLabels[program.status]} · Contenido en consulta.</strong> Se conservan el contenido, las personas, las entregas y el progreso.
     </aside>}
     {children}
   </ProgramStateContext.Provider>;

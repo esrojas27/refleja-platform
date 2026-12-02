@@ -78,4 +78,30 @@ public class ProgramService {
         if(!context.roles().contains("CONSULTANT")&&visibility.blockedPrograms(context.organizationId(),context.membershipId()).contains(programId)) throw new ProgramNotFound();
         return programs.find(context.organizationId(), programId).orElseThrow(ProgramNotFound::new);
     }
+
+    @Transactional
+    public ProgramData edit(String subject, UUID org, UUID id, String name, String description,
+            LocalDate start, LocalDate end, long version, String requestId) {
+        var context=policy.authorizeConsultant(subject,org,"EDIT_PROGRAM",requestId);
+        tenantContext.activate(context.organizationId());
+        if(version<0) throw new InvalidProgramInput("version");
+        return programs.edit(org,id,new NewProgram(name,description,start,end),version);
+    }
+
+    @Transactional(readOnly = true)
+    public ProgramDeletionPreview deletionPreview(String subject, UUID org, UUID id, String requestId) {
+        var context=policy.authorizeConsultant(subject,org,"PREVIEW_PROGRAM_DELETION",requestId);
+        tenantContext.activate(context.organizationId());
+        return programs.deletionPreview(org,id);
+    }
+
+    @Transactional
+    public void delete(String subject, UUID org, UUID id, long version, String name,
+            String previewToken, boolean confirmed, String requestId) {
+        var context=policy.authorizeConsultant(subject,org,"DELETE_PROGRAM",requestId);
+        tenantContext.activate(context.organizationId());
+        if(!confirmed) throw new InvalidProgramInput("confirmed");
+        if(version<0) throw new InvalidProgramInput("version");
+        programs.delete(org,id,context.userId(),version,name,previewToken);
+    }
 }

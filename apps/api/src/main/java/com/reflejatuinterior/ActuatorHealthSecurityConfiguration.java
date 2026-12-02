@@ -75,12 +75,14 @@ class ActuatorHealthSecurityConfiguration {
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/organizations/{organizationId}/programs",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/status",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/deletion",
                                 "/api/v1/organizations/{organizationId}/program-templates",
                                 "/api/v1/organizations/{organizationId}/program-templates/{templateId}/programs")
                                 .authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/organizations/{organizationId}/programs",
                                 "/api/v1/organizations/{organizationId}/program-templates",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/deletion-preview",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/template-readiness",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/modules",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/disc-profiles",
@@ -116,6 +118,7 @@ class ActuatorHealthSecurityConfiguration {
                                 "/api/v1/me/programs/{programId}/activities/{activityId}/submission").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/me/profile",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/content/dimensions/{id}",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/content/sessions/{id}",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/content/sessions/{id}/objective",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/content/activities/{id}",

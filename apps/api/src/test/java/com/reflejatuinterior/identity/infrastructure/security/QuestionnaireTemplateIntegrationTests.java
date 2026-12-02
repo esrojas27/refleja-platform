@@ -135,6 +135,20 @@ class QuestionnaireTemplateIntegrationTests extends PostgreSqlIntegrationTestSup
         assertThat(first.path("items").get(0).path("id").asText()).isNotEqualTo(second.path("items").get(0).path("id").asText());
         mvc.perform(get(base(org)).param("size","101").header("Authorization",token(consultant))).andExpect(status().isBadRequest());
     }
+
+    @Test void deletingTheSourceProgramKeepsTheGlobalFormReusableInAnotherOrganization() throws Exception {
+        var form=activityForm(activity(org,program,session,1));
+        var saved=saveTemplate(form,"Plantilla conservada al eliminar programa");
+        var preview=tree(mvc.perform(get(programBase(org,program)+"/deletion-preview").header("Authorization",token(consultant)))
+                .andExpect(status().isOk()));
+        postAs(programBase(org,program)+"/deletion",consultant,Map.of("name",preview.path("program").path("name").asText(),
+                "version",preview.path("program").path("version").asLong(),"previewToken",preview.path("previewToken").asText(),"confirmed",true))
+                .andExpect(status().isOk());
+        var retained=tree(mvc.perform(get(base(destination)+"/"+saved.path("summary").path("id").asText()).header("Authorization",token(consultant)))
+                .andExpect(status().isOk()));
+        postAs(programBase(destination,otherProgram)+"/sessions/"+otherSession+"/survey",consultant,retained.path("definition"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.questions.length()").value(7));
+    }
     @Test void sourceMustBelongToAuthorizedOrganizationAndGlobalCatalogIsConsultantOnly()throws Exception{
         var form=activityForm(activity(org,program,session,1));var template=saveTemplate(form,"Permisos");
         postAs(base(destination),consultant,Map.of("sourceProgramId",program,"sourceEvaluationId",form.path("id").asText(),"name","No copiar origen ajeno"))

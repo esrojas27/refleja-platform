@@ -11,6 +11,9 @@ public interface Programs {
     Optional<ProgramData> find(UUID organizationId, UUID programId);
     ChangedStatus transition(UUID organizationId, UUID programId, String target, long expectedVersion);
     void requireEditable(UUID organizationId, UUID programId);
+    ProgramData edit(UUID organizationId, UUID programId, NewProgram input, long expectedVersion);
+    ProgramDeletionPreview deletionPreview(UUID organizationId, UUID programId);
+    void delete(UUID organizationId, UUID programId, UUID actorId, long expectedVersion, String name, String previewToken);
 
     record ChangedStatus(String previousStatus, ProgramData program) {}
 }

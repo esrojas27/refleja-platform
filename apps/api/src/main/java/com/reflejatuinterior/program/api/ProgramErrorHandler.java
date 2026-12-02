@@ -56,7 +56,7 @@ class ProgramErrorHandler {
             case 400 -> "Request validation failed.";
             case 403 -> "Operation is not permitted.";
             case 404 -> "Program resource not found.";
-            case 409 -> "Program creation conflicted with persisted state.";
+            case 409 -> "Program operation conflicted with persisted state.";
             default -> "The request could not be completed.";
         };
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).header("X-Request-ID", id)

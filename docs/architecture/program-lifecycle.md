@@ -14,11 +14,11 @@ Las fechas no activan, vencen ni finalizan automáticamente el programa.
 | `DRAFT` / Borrador | Activar o cancelar |
 | `SCHEDULED` / Programado, compatibilidad con datos existentes | Activar manualmente o cancelar |
 | `ACTIVE` / Activo | Finalizar o cancelar |
-| `COMPLETED` / Finalizado | Solo consulta |
-| `CANCELLED` / Cancelado | Solo consulta |
+| `COMPLETED` / Finalizado | Contenido en consulta; editar datos generales o eliminar definitivamente |
+| `CANCELLED` / Cancelado | Contenido en consulta; editar datos generales o eliminar definitivamente |
 
-No se agrega una operación para programar activaciones, reabrir programas,
-archivarlos, eliminarlos ni editar/reordenar su contenido. La activación no exige
+No se agrega una operación para programar activaciones, reabrir programas ni
+archivarlos. La activación no exige
 que todas las actividades tengan encuesta: ese requisito corresponde a la creación
 de plantillas, y no se extiende al ciclo de vida de programas existentes.
 
@@ -47,6 +47,49 @@ de plantillas, y no se extiende al ciclo de vida de programas existentes.
   actualizar el estado. Una página antigua también recibe el bloqueo de la API.
 
 ## Contrato y concurrencia
+
+### Administración del programa (2026-12-01)
+
+Solo el consultor activo de la organización puede editar nombre, descripción y
+fechas generales mediante `PUT /api/v1/organizations/{organizationId}/programs/{programId}`.
+El cuerpo incluye `name`, `description`, `startDate`, `endDate` y la `version`
+actual. Se permite en todos los estados, sin reabrir el programa ni modificar
+fechas individuales, contenido, inscripciones, entregas o progreso. Conserva las
+validaciones de creación y rechaza versiones antiguas con `409`.
+
+La eliminación definitiva también se permite en todos los estados, incluso con
+entregas. `GET .../{programId}/deletion-preview` devuelve el programa, cantidades
+de información propia y `previewToken`. `POST .../{programId}/deletion` exige
+`name` exacto, `version`, `previewToken` y `confirmed: true`. Si cambian la versión
+o las cantidades, la confirmación debe actualizarse. No hay reintento automático
+tras un resultado incierto. Un envío de correo en curso rechaza temporalmente
+el borrado para evitar eliminar una invitación mientras se procesa.
+
+La migración `20261201010000` añade una operación de base de datos con permisos
+acotados que vuelve a comprobar organización, consultor y confirmación, bloquea
+el programa y elimina sus dependencias en una transacción: contenido, formularios,
+entregas y respuestas, imágenes, inscripciones e invitaciones propias, agendas,
+avisos, DISC, archivos y sus versiones e historiales. Cualquier error revierte
+la operación completa. Las invitaciones referenciadas por otro programa no se
+eliminan.
+
+Se conservan usuarios y cuentas Cognito, membresías y roles de la organización,
+otros programas y plantillas globales. Las plantillas son copias independientes;
+su procedencia se valida al crearlas sin impedir borrar el programa de origen.
+El único registro específico que permanece es `program_deletions`: organización,
+identificador del programa, actor y fecha. No almacena nombre, contenido ni
+respuestas, y el rol de ejecución no puede modificarlo o borrarlo. Los respaldos
+existentes conservan su política habitual de retención.
+
+La interfaz muestra **Editar programa** y **Eliminar programa** en el resumen
+del programa solo para consultores. El borrado muestra cantidades, advierte su
+alcance y requiere escribir el nombre antes de habilitar **Eliminar definitivamente**.
+
+Mejora futura: distinguir consultor administrador y consultor normal y reservar
+la eliminación definitiva al administrador. Este incremento conserva el único
+rol `CONSULTANT` actual; no introduce todavía esa separación.
+
+### Transiciones y administración de participantes
 
 Extensión local del 2026-10-20: [administración de participantes](participant-administration.md)
 permite restringir accesos (revocar, retirar o suspender) incluso tras el cierre.

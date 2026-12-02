@@ -7,6 +7,8 @@ export type Program = {
 };
 export type ProgramInput = { name: string; description: string; startDate: string; endDate: string };
 export type ProgramPage = { items: Program[]; page: number; size: number; totalElements: number; totalPages: number };
+export type ProgramDeletionPreview = { program: Program; counts: Record<string, number>; previewToken: string };
+type DeletionInput = { name: string; version: number; previewToken: string; confirmed: boolean };
 
 export class ProgramRequestError extends Error {
   constructor(public readonly status: number, public readonly fields: string[] = [], public readonly requestId?: string,
@@ -19,8 +21,8 @@ export function programsPath(organizationId: string) {
   return `/organizations/${encodeURIComponent(organizationId)}/programs`;
 }
 
-async function request<T>(path: string, method: "GET" | "POST", signal?: AbortSignal,
-  input?: ProgramInput | { status: "ACTIVE" | "COMPLETED" | "CANCELLED"; version: number }, expected = method === "POST" ? 201 : 200): Promise<T> {
+async function request<T>(path: string, method: "GET" | "POST" | "PUT", signal?: AbortSignal,
+  input?: ProgramInput | (ProgramInput & { version: number }) | DeletionInput | { status: "ACTIVE" | "COMPLETED" | "CANCELLED"; version: number }, expected = method === "POST" ? 201 : 200): Promise<T> {
   const base = process.env.NEXT_PUBLIC_API_BASE_URL;
   if (!base) throw new ProgramRequestError(0);
   const session = await fetchAuthSession();
@@ -29,8 +31,11 @@ async function request<T>(path: string, method: "GET" | "POST", signal?: AbortSi
     method, signal, cache: "no-store",
     headers: { Authorization: `Bearer ${session.tokens.accessToken.toString()}`, ...(input ? { "Content-Type": "application/json" } : {}) },
     // Creation and lifecycle have separate explicit contracts; never serialize extra caller fields.
-    body: input ? JSON.stringify("name" in input
-      ? { name: input.name, description: input.description, startDate: input.startDate, endDate: input.endDate }
+    body: input ? JSON.stringify("previewToken" in input
+      ? { name: input.name, version: input.version, previewToken: input.previewToken, confirmed: input.confirmed }
+      : "name" in input
+      ? { name: input.name, description: input.description, startDate: input.startDate, endDate: input.endDate,
+          ...(method === "PUT" && "version" in input ? { version: input.version } : {}) }
       : { status: input.status, version: input.version }) : undefined,
   });
   if (response.status !== expected) {
@@ -53,12 +58,21 @@ export const createProgram = (org: string, input: ProgramInput, signal?: AbortSi
 export const changeProgramStatus = (org: string, id: string,
   status: "ACTIVE" | "COMPLETED" | "CANCELLED", version: number, signal?: AbortSignal) =>
   request<Program>(`${programsPath(org)}/${encodeURIComponent(id)}/status`, "POST", signal, { status, version }, 200);
+export const editProgram = (org: string, id: string, input: ProgramInput & { version: number }) =>
+  request<Program>(`${programsPath(org)}/${encodeURIComponent(id)}`, "PUT", undefined, input);
+export const getProgramDeletionPreview = (org: string, id: string) =>
+  request<ProgramDeletionPreview>(`${programsPath(org)}/${encodeURIComponent(id)}/deletion-preview`, "GET");
+export const deleteProgram = (org: string, id: string, input: DeletionInput) =>
+  request<{ id: string; deleted: boolean }>(`${programsPath(org)}/${encodeURIComponent(id)}/deletion`, "POST", undefined, input, 200);
 
 export function programErrorMessage(error: unknown) {
   const status = error instanceof ProgramRequestError ? error.status : 0;
   const code = error instanceof ProgramRequestError ? error.code : undefined;
   const message = code === "PROGRAM_VERSION_CONFLICT" || code === "PROGRAM_TRANSITION_NOT_ALLOWED"
-    ? "El estado del programa cambió. Actualiza el programa antes de volver a intentarlo."
+    ? "El programa cambió. Actualiza el programa antes de volver a intentarlo."
+    : code === "PROGRAM_DELETE_PREVIEW_CHANGED" ? "Cambió la información del programa. Actualiza la confirmación antes de eliminarlo."
+    : code === "PROGRAM_DELETE_DELIVERY_IN_PROGRESS" ? "Hay un envío de correo en curso. Espera a que termine y actualiza la confirmación."
+    : code === "PROGRAM_DELETE_CONFIRMATION_MISMATCH" ? "Escribe el nombre exacto del programa para confirmar."
     : code === "PROGRAM_READ_ONLY" ? "El programa está cerrado y solo permite consulta."
     : status === 401 ? "Tu sesión no está disponible. Inicia sesión de nuevo."
     : status === 403 ? "No tienes permiso para realizar esta operación."

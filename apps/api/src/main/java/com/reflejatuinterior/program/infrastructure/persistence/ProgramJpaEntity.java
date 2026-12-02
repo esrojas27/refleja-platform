@@ -118,6 +118,11 @@ class ProgramJpaEntity {
 
     boolean activated() { return activatedAt != null || status == ProgramStatus.ACTIVE || status == ProgramStatus.COMPLETED; }
 
+    void edit(com.reflejatuinterior.program.domain.NewProgram input, long expectedVersion) {
+        if (version != expectedVersion) throw new ProgramDirectory.StateConflict("PROGRAM_VERSION_CONFLICT");
+        name = input.name(); description = input.description(); startDate = input.startDate(); endDate = input.endDate();
+    }
+
     LocalDate startDate() {
         return startDate;
     }

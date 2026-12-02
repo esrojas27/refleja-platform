@@ -8,6 +8,7 @@ import { createProgram, getProgram, listPrograms, programsPath, programErrorMess
   type Program, type ProgramInput, type ProgramPage } from "@/lib/programs/program-api";
 import { ProgramModal } from "@/components/programs/program-modal";
 import { ProgramLifecyclePanel } from "@/components/programs/program-lifecycle-panel";
+import { ProgramAdministrationPanel } from "@/components/programs/program-administration-panel";
 import { programStatusLabels } from "@/lib/programs/program-lifecycle";
 import { createProgramFromTemplate, createProgramTemplate, getProgramTemplateReadiness, listProgramTemplates,
   programTemplateErrorMessage, type ProgramTemplate,
@@ -109,6 +110,7 @@ function ProgramDetail({ organizationId, programId, canEnroll }: { organizationI
   return <>{message && <p className="mt-5 rounded-2xl bg-muted/60 px-4 py-3 text-sm" role="status">{message}</p>}{program && <>
     <ProgramValues program={program} />
     {canEnroll && <>
+      <ProgramAdministrationPanel program={program} onChanged={setProgram} />
       <ProgramLifecyclePanel program={program} onChanged={setProgram} />
       <div className="mt-5 flex flex-wrap gap-3">
         <Link href={`${programsPath(organizationId)}/${encodeURIComponent(programId)}/enrollments`} className="rti-button-primary">Colaboradores del programa</Link>

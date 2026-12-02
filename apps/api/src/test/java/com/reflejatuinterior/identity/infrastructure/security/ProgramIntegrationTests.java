@@ -193,6 +193,144 @@ class ProgramIntegrationTests extends PostgreSqlIntegrationTestSupport {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"" + target + "\",\"version\":" + version + "}"));
     }
 
+    @ParameterizedTest @ValueSource(strings={"DRAFT","SCHEDULED","ACTIVE","COMPLETED","CANCELLED"})
+    void editsMetadataInEveryStateWithoutChangingTheStateOrOtherPrograms(String state) throws Exception {
+        tenantContext.activate(organization);
+        jdbcTemplate.update("update rti.programs set status=? where id=?",state,program);
+        mvc.perform(put(path(organization)+"/"+program).header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Nuevo nombre\",\"description\":\"Nueva descripción\",\"startDate\":\"2026-01-01\",\"endDate\":\"2027-01-01\",\"version\":0,\"status\":\"DRAFT\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Nuevo nombre"))
+                .andExpect(jsonPath("$.status").value(state)).andExpect(jsonPath("$.version").value(1));
+        mvc.perform(put(path(organization)+"/"+program).header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Overwrite\",\"startDate\":\"2026-01-01\",\"endDate\":\"2027-01-01\",\"version\":0}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROGRAM_VERSION_CONFLICT"));
+        tenantContext.activate(other);
+        assertThat(jdbcTemplate.queryForObject("select status from rti.programs where id=?",String.class,foreignProgram)).isEqualTo("DRAFT");
+    }
+
+    @ParameterizedTest @ValueSource(strings={"COLLABORATOR","LEADER","COMPANY_ADMIN"})
+    void programAdministrationIsConsultantOnly(String role) throws Exception {
+        var initial=previewData(program);
+        role(role);
+        preview(program).andExpect(status().isForbidden());
+        mvc.perform(put(path(organization)+"/"+program).header("Authorization",bearer).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Changed\",\"startDate\":\"2026-01-01\",\"endDate\":\"2027-01-01\",\"version\":0}"))
+                .andExpect(status().isForbidden());
+        remove(program,initial,true).andExpect(status().isForbidden());
+    }
+
+    @Test void deletionRequiresConfirmationAndRejectsStalePreviewWithoutRemovingAnything() throws Exception {
+        var initial=previewData(program);
+        remove(program,initial,false).andExpect(status().isBadRequest());
+        var wrong=(tools.jackson.databind.node.ObjectNode)json.readTree(initial).deepCopy(); wrong.put("name","wrong");
+        remove(program,json.writeValueAsString(wrong),true).andExpect(status().isConflict());
+        jdbcTemplate.update("insert into rti.program_modules(id,organization_id,program_id,name,position,created_at,updated_at,version) values (?,?,?,'New',1,now(),now(),0)",UUID.randomUUID(),organization,program);
+        remove(program,initial,true).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROGRAM_DELETE_PREVIEW_CHANGED"));
+        detail(organization,program).andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.program_deletions",Long.class)).isZero();
+        remove(program,previewData(program),true).andExpect(status().isOk());
+        detail(organization,program).andExpect(status().isNotFound());
+        remove(program,initial,true).andExpect(status().isNotFound());
+    }
+
+    @ParameterizedTest @ValueSource(strings={"DRAFT","SCHEDULED","ACTIVE","COMPLETED","CANCELLED"})
+    void deletionWorksInEveryStateAndKeepsOnlyMinimalAudit(String state) throws Exception {
+        tenantContext.activate(organization);
+        jdbcTemplate.update("update rti.programs set status=? where id=?",state,program);
+        var initial=previewData(program);
+        remove(program,initial,true).andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(true))
+                .andExpect(header().string("Cache-Control","no-store"));
+        assertThat(jdbcTemplate.queryForObject("select actor_id from rti.program_deletions where program_id=?",UUID.class,program)).isEqualTo(user);
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.users where id=?",Long.class,user)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.organization_memberships where id=?",Long.class,membership)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForList("select column_name from information_schema.columns where table_schema='rti' and table_name='program_deletions'",String.class))
+                .containsExactlyInAnyOrder("organization_id","program_id","actor_id","deleted_at");
+        assertThat(jdbcTemplate.queryForObject("select has_table_privilege(current_user,'rti.program_deletions','UPDATE')",Boolean.class)).isFalse();
+        assertThat(jdbcTemplate.queryForObject("select has_table_privilege(current_user,'rti.program_deletions','DELETE')",Boolean.class)).isFalse();
+    }
+
+    @Test void administrationCannotReachAnotherTenantOrUnauthenticatedUsers() throws Exception {
+        preview(foreignProgram).andExpect(status().isNotFound());
+        mvc.perform(get(path(organization)+"/"+program+"/deletion-preview")).andExpect(status().isUnauthorized());
+        mvc.perform(post(path(organization)+"/"+program+"/deletion").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(put(path(organization)+"/"+program).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+        tenantContext.activate(organization);
+        assertThat(jdbcTemplate.queryForObject("select rti.delete_program(?,?,?,?,?,?::jsonb)",String.class,other,foreignProgram,user,0,"Program","{}"))
+                .isEqualTo("DENIED");
+    }
+
+    private ResultActions preview(UUID id) throws Exception {
+        return mvc.perform(get(path(organization)+"/"+id+"/deletion-preview").header("Authorization",bearer));
+    }
+
+    @Test void deletesAllOwnedDataIncludingSubmittedFormsAndBinaryFilesButPreservesTemplatesAndOtherPrograms() throws Exception {
+        tenantContext.activate(organization);
+        jdbcTemplate.update("update rti.programs set status='ACTIVE' where id=?",program);
+        var kept=UUID.randomUUID(); insertProgram(kept,organization);
+        var enrollment=UUID.randomUUID(); var invitation=UUID.randomUUID(); var previous=UUID.randomUUID();
+        for(var invite:java.util.List.of(invitation,previous)) jdbcTemplate.update("insert into rti.user_invitations(id,organization_id,user_id,membership_id,invited_by,cognito_username,invited_role,status,delivery_status,created_at,updated_at,version) values(?,?,?,?,?,?,'COLLABORATOR','PENDING','SENT',now(),now(),0)",invite,organization,user,membership,user,"test-user");
+        jdbcTemplate.update("insert into rti.enrollments(id,organization_id,program_id,participant_membership_id,status,invitation_id,created_at,updated_at,version) values(?,?,?,?,'ACTIVE',?,now(),now(),0)",enrollment,organization,program,membership,invitation);
+        jdbcTemplate.update("insert into rti.enrollments(id,organization_id,program_id,participant_membership_id,status,created_at,updated_at,version) values(?,?,?,?,'ACTIVE',now(),now(),0)",UUID.randomUUID(),organization,kept,membership);
+        jdbcTemplate.update("insert into rti.enrollment_changes(id,organization_id,program_id,enrollment_id,membership_id,action,status,previous_roles,roles,previous_invitation_id,invitation_id,actor_id,actor_label,reason,request_id,enrollment_version,recorded_at) values(?,?,?,?,?,'INVITED','ACTIVE','COLLABORATOR','COLLABORATOR',?,?,?,'Consultor','Prueba',?,0,now())",UUID.randomUUID(),organization,program,enrollment,membership,previous,invitation,user,UUID.randomUUID());
+        var module=UUID.randomUUID(); var session=UUID.randomUUID(); var activity=UUID.randomUUID(); var assignment=UUID.randomUUID();
+        jdbcTemplate.update("insert into rti.program_modules(id,organization_id,program_id,name,position,created_at,updated_at,version) values(?,?,?,'D',1,now(),now(),0)",module,organization,program);
+        jdbcTemplate.update("insert into rti.program_sessions(id,organization_id,program_id,module_id,name,position,created_at,updated_at,version) values(?,?,?,?,'S',1,now(),now(),0)",session,organization,program,module);
+        jdbcTemplate.update("insert into rti.program_activities(id,organization_id,program_id,module_id,session_id,title,instructions,position,created_at,updated_at,version) values(?,?,?,?,?,'A','Instrucciones',1,now(),now(),0)",activity,organization,program,module,session);
+        jdbcTemplate.update("insert into rti.activity_assignments(id,organization_id,program_id,activity_id,enrollment_id,status,assigned_at,submitted_at,created_at,updated_at,version) values(?,?,?,?,?,'SUBMITTED',now(),now(),now(),now(),0)",assignment,organization,program,activity,enrollment);
+        for(boolean closing:java.util.List.of(false,true)) {
+            var evaluation=UUID.randomUUID(); var question=UUID.randomUUID(); var response=UUID.randomUUID();
+            jdbcTemplate.update("insert into rti.activity_evaluations(id,organization_id,program_id,activity_id,session_id,title,created_at,updated_at,version) values(?,?,?,?,?,'F',now(),now(),0)",evaluation,organization,program,closing?null:activity,closing?session:null);
+            jdbcTemplate.update("insert into rti.activity_evaluation_questions(id,organization_id,program_id,evaluation_id,prompt,question_type,position,created_at,updated_at,version) values(?,?,?,?,'Q','OPEN_TEXT',1,now(),now(),0)",question,organization,program,evaluation);
+            jdbcTemplate.update("insert into rti.activity_evaluation_responses(id,organization_id,program_id,activity_id,session_id,evaluation_id,assignment_id,enrollment_id,completed_at,created_at,updated_at,version) values(?,?,?,?,?,?,?,?,now(),now(),now(),0)",response,organization,program,closing?null:activity,closing?session:null,evaluation,closing?null:assignment,enrollment);
+            jdbcTemplate.update("insert into rti.activity_evaluation_answers(id,organization_id,program_id,response_id,question_id,answer_value,position,created_at,updated_at,version) values(?,?,?,?,?,'Respuesta',1,now(),now(),0)",UUID.randomUUID(),organization,program,response,question);
+            jdbcTemplate.update("insert into rti.activity_form_response_revisions(organization_id,program_id,response_id,response_version,completed_at,answers) values(?,?,?,0,now(),'[]')",organization,program,response);
+            jdbcTemplate.update("insert into rti.activity_answer_images(id,organization_id,program_id,response_id,content_type,image_bytes) values(?,?,?,?,'image/png',?)",UUID.randomUUID(),organization,program,response,new byte[]{1,2,3});
+        }
+        jdbcTemplate.update("insert into rti.activity_notifications(organization_id,program_id,assignment_id,recipient_membership_id,kind,source_version) values(?,?,?,?,'SUBMISSION_RECEIVED',0)",organization,program,assignment,membership);
+        jdbcTemplate.update("insert into rti.session_schedules(organization_id,program_id,session_id,enrollment_id,scheduled_date) values(?,?,?,?,'2027-01-05')",organization,program,session,enrollment);
+        var revision=UUID.randomUUID();
+        jdbcTemplate.update("insert into rti.session_schedule_history(id,organization_id,program_id,session_id,enrollment_id,scheduled_date,version,actor_id,actor_label,reason,source) values(?,?,?,?,?,'2027-01-05',0,?,'Consultor','Fecha','ASSIGNED')",revision,organization,program,session,enrollment,user);
+        jdbcTemplate.update("insert into rti.session_schedule_notifications(organization_id,revision_id,recipient_membership_id) values(?,?,?)",organization,revision,membership);
+        jdbcTemplate.update("insert into rti.session_closure_acknowledgements(organization_id,program_id,session_id,enrollment_id) values(?,?,?,?)",organization,program,session,enrollment);
+        var profile=UUID.randomUUID();
+        jdbcTemplate.update("insert into rti.program_participant_disc_profiles(id,organization_id,program_id,enrollment_id,dominant_percent,influential_percent,serene_percent,conscientious_percent,created_by,updated_by,created_at,updated_at,version) values(?,?,?,?,20,40,60,80,?,?,now(),now(),0)",profile,organization,program,enrollment,user,user);
+        jdbcTemplate.update("insert into rti.program_participant_disc_profile_revisions(id,profile_id,organization_id,program_id,enrollment_id,dominant_percent,influential_percent,serene_percent,conscientious_percent,action,actor_id,profile_version,recorded_at) values(?,?,?,?,?,20,40,60,80,'CREATED',?,0,now())",UUID.randomUUID(),profile,organization,program,enrollment,user);
+        for(int i=1;i<=2;i++) jdbcTemplate.update("insert into rti.participant_files(id,organization_id,program_id,enrollment_id,slot,title,content_type,file_bytes,created_by,document_type,document_version) values(?,?,?,?,?,'DISC','application/pdf',?,?,'DISC',?)",UUID.randomUUID(),organization,program,enrollment,i,new byte[]{1,2,3},user,i);
+        jdbcTemplate.update("insert into rti.activity_reminder_deliveries(organization_id,program_id,enrollment_id,command_id,actor_id,status) values(?,?,?,?,?,'SENT')",organization,program,enrollment,UUID.randomUUID(),user);
+        var template=UUID.randomUUID(); var formTemplate=UUID.randomUUID();
+        jdbcTemplate.update("insert into rti.program_templates(id,source_organization_id,source_program_id,created_by_user_id,name,snapshot,created_at,updated_at,version) values(?,?,?,?,?,'snapshot independiente',now(),now(),0)",template,organization,program,user,"Programa "+template);
+        jdbcTemplate.update("insert into rti.questionnaire_templates(id,source_organization_id,source_program_id,source_evaluation_id,created_by_user_id,name,snapshot) values(?,?,?,?,?,?,'{}')",formTemplate,organization,program,UUID.randomUUID(),user,"Formulario "+formTemplate);
+        var preview=previewData(program);
+        var counts=json.readTree(preview).get("counts");
+        assertThat(counts.get("submissions").asLong()).isEqualTo(2);
+        assertThat(counts.get("files").asLong()).isEqualTo(2);
+        assertThat(counts.get("invitations").asLong()).isEqualTo(2);
+        remove(program,preview,true).andExpect(status().isOk());
+        var tables=jdbcTemplate.queryForList("select table_name from information_schema.columns where table_schema='rti' and column_name='program_id' and table_name<>'program_deletions'",String.class);
+        for(var table:tables) assertThat(jdbcTemplate.queryForObject("select count(*) from rti."+table+" where organization_id=? and program_id=?",Long.class,organization,program)).as(table).isZero();
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.session_schedule_notifications where revision_id=?",Long.class,revision)).isZero();
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.user_invitations where id in (?,?)",Long.class,invitation,previous)).isZero();
+        assertThat(jdbcTemplate.queryForObject("select snapshot from rti.program_templates where id=?",String.class,template)).isEqualTo("snapshot independiente");
+        assertThat(jdbcTemplate.queryForObject("select snapshot::text from rti.questionnaire_templates where id=?",String.class,formTemplate)).isEqualTo("{}");
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.enrollments where program_id=?",Long.class,kept)).isEqualTo(1);
+        detail(organization,kept).andExpect(status().isOk());
+        tenantContext.activate(other);
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.programs where id=?",Long.class,foreignProgram)).isEqualTo(1);
+    }
+    private String previewData(UUID id) throws Exception {
+        return preview(id).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+    private ResultActions remove(UUID id,String preview,boolean confirmed) throws Exception {
+        var value=json.readTree(preview);
+        var p=value.path("program");
+        var body=java.util.Map.of("name",value.has("name")?value.get("name").asString():p.path("name").asString(""),
+                "version",p.path("version").asLong(0),"previewToken",value.path("previewToken").asString("0".repeat(64)),"confirmed",confirmed);
+        return mvc.perform(post(path(organization)+"/"+id+"/deletion").header("Authorization",bearer)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)));
+    }
+
     private void role(String value) {
         jdbcTemplate.update("delete from rti.membership_roles where membership_id=?", membership);
         if (!value.isEmpty()) jdbcTemplate.update("insert into rti.membership_roles values (?, ?)", membership, value);

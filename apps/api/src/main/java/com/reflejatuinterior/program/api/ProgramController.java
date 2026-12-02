@@ -90,6 +90,40 @@ class ProgramController {
         String id = UUID.randomUUID().toString(); request.setAttribute("rti.requestId", id); return id;
     }
 
+    @PutMapping(path="/{programId}",consumes=MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary="Edit program metadata in any lifecycle state",description="CONSULTANT only; preserves status, content, enrollments and individual schedules. Requires current version.")
+    ResponseEntity<ProgramResponse> edit(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID organizationId,
+            @PathVariable UUID programId,@Valid @RequestBody EditRequest input,HttpServletRequest request) {
+        var id=requestId(request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Request-ID",id)
+                .body(ProgramResponse.from(programs.edit(jwt.getSubject(),organizationId,programId,input.name(),
+                        input.description(),input.startDate(),input.endDate(),input.version(),id)));
+    }
+
+    @GetMapping("/{programId}/deletion-preview")
+    @Operation(summary="Preview permanent program deletion",description="CONSULTANT only. Counts are scoped to this program; this read never deletes data.")
+    ResponseEntity<com.reflejatuinterior.program.application.ProgramDeletionPreview> deletionPreview(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID organizationId,@PathVariable UUID programId,HttpServletRequest request) {
+        var id=requestId(request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Request-ID",id)
+                .body(programs.deletionPreview(jwt.getSubject(),organizationId,programId,id));
+    }
+
+    @PostMapping(path="/{programId}/deletion",consumes=MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary="Permanently delete program and all owned data",description="CONSULTANT only, in any state. Requires exact name, explicit confirmation, current version and unchanged preview. Preserves users, organization, other programs and global templates. Atomic and irreversible in the application.")
+    ResponseEntity<DeletionResponse> delete(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID organizationId,
+            @PathVariable UUID programId,@Valid @RequestBody DeletionRequest input,HttpServletRequest request) {
+        var id=requestId(request);
+        programs.delete(jwt.getSubject(),organizationId,programId,input.version(),input.name(),input.previewToken(),input.confirmed(),id);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Request-ID",id).body(new DeletionResponse(programId,true));
+    }
+
+    record EditRequest(@NotBlank @Size(max=255) String name,@Size(max=10000) String description,
+            @NotNull LocalDate startDate,@NotNull LocalDate endDate,@NotNull @PositiveOrZero Long version) {}
+    record DeletionRequest(@NotBlank @Size(max=255) String name,@NotNull @PositiveOrZero Long version,
+            @NotNull @Pattern(regexp="[a-f0-9]{64}") String previewToken,@NotNull Boolean confirmed) {}
+    record DeletionResponse(UUID id,boolean deleted) {}
+
     record CreateRequest(@NotBlank @Size(max = 255) String name, @Size(max = 10000) String description,
                          @NotNull LocalDate startDate, @NotNull LocalDate endDate) {}
     record StatusRequest(@NotNull @Pattern(regexp = "ACTIVE|COMPLETED|CANCELLED") String status,
