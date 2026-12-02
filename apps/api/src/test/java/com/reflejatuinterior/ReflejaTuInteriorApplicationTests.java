@@ -16,7 +16,7 @@ class ReflejaTuInteriorApplicationTests extends PostgreSqlIntegrationTestSupport
                     "20260920020000", "20260921010000", "20260921020000", "20260924010000",
                     "20260924020000", "20261019010000", "20261019020000", "20261020010000", "20261022010000",
                     "20261022020000", "20261023010000", "20261023020000", "20261025010000", "20261025020000",
-                    "20261025030000", "20261109010000", "20261117010000", "20261117020000", "20261123010000", "20261125010000", "20261125020000", "20261125030000", "20261129010000", "20261130010000", "20261201010000");
+                    "20261025030000", "20261109010000", "20261117010000", "20261117020000", "20261123010000", "20261125010000", "20261125020000", "20261125030000", "20261129010000", "20261130010000", "20261201010000", "20261201020000");
 
     private static final List<String> BUSINESS_TABLES = List.of(
             "activity_answer_images",
@@ -48,7 +48,10 @@ class ReflejaTuInteriorApplicationTests extends PostgreSqlIntegrationTestSupport
             "session_schedule_notifications",
             "session_schedules",
             "user_invitations",
-            "users");
+            "users",
+            "whatsapp_reminder_events",
+            "whatsapp_reminder_recipients",
+            "whatsapp_reminder_rounds");
 
     @Autowired
     Environment environment;
@@ -99,7 +102,7 @@ class ReflejaTuInteriorApplicationTests extends PostgreSqlIntegrationTestSupport
         assertThat(runtimeRole).isEqualTo("rti_app");
         assertThat(successfulMigrations).containsExactlyElementsOf(MIGRATION_VERSIONS);
         assertThat(businessTables).containsExactlyElementsOf(BUSINESS_TABLES);
-        assertThat(uuidIdentifierCount).isEqualTo(25);
+        assertThat(uuidIdentifierCount).isEqualTo(27);
         assertThat(symbolicStatusCount).isEqualTo(10);
         assertThat(runtimeHasSchemaUsage).isTrue();
         assertThat(runtimeHasSchemaCreate).isFalse();

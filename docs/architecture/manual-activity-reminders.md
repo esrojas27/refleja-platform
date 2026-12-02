@@ -1,6 +1,63 @@
 # Manual activity reminders
 
-Consultants can request a single email per selected participant from the program Activities page. This is an explicit action, not a scheduled campaign. It uses the existing SES sender and web base URL from `app.invitations`; WhatsApp is not enabled by this increment.
+## Current flow: manual WhatsApp rounds (2026-12-01)
+
+Activities → Recordar pendientes → Nueva ronda de recordatorios → Abrir WhatsApp
+for each participant → send manually → check Enviado. Opening a chat never marks
+the checklist and the application cannot confirm sending, delivery or reading.
+An image, if desired, is attached manually in WhatsApp; the portal has no image
+upload/download operation for this feature. No reminder email is sent. Welcome
+and initial-access email behavior is unchanged.
+
+- Each round snapshots its eligible participant list and has a separate persistent
+  checklist. New rounds do not overwrite earlier rounds. Creation is idempotent
+  by command UUID and serialized under the program lock.
+- Eligibility is unchanged: active users, memberships and enrollments with work
+  currently available in their guided journey, including unlocked closing surveys.
+  No individual activity names, deadlines or pending-work breakdown is included
+  in the new message or the WhatsApp API response.
+- The message is `🔔 {program name} | ¡Continúa tu proceso y sigue avanzando en tu desarrollo, {full name}!`
+  followed by the canonical program activities URL. `full_name` takes precedence
+  over the invitation's first/last name. The URL uses `app.invitations.web-base-url`.
+- Open `https://api.whatsapp.com/send?phone=...&text=...` directly, with UTF-8
+  percent encoding. A reproduction against WhatsApp showed that the `wa.me`
+  redirect replaces the bell's `%F0%9F%94%94` with `%EF%BF%BD`; bypassing that
+  redirect keeps the original emoji in the supplied text. This is still a manual
+  click-to-chat link, not an integration with the WhatsApp Business sending API.
+- Each round read rechecks eligibility and current contact data; participants who
+  no longer qualify remain in the historical checklist with their WhatsApp link
+  disabled. Missing/invalid phone numbers stay visible with an explanation.
+- Colombian mobile numbers with ten digits beginning with 3 receive 57 when the
+  profile country is Colombia. Already-prefixed Colombian mobile numbers are
+  accepted. Other numbers require an explicit +country prefix and 7–15 digits.
+  Formatting validity does not guarantee that the number has a WhatsApp account.
+- Consultants alone create rounds and mark/unmark recipients. Every checkbox
+  write appends an immutable actor/time/version event. Idempotency and expected
+  versions protect concurrent edits; uncertain results require a refresh rather
+  than automatic retry. Writes require an active program. Histories remain readable
+  by authorized consultants after closure.
+- Previous email records remain separately available as Correos anteriores.
+  The former email-send endpoint now rejects requests with REMINDERS_USE_WHATSAPP,
+  including requests from cached older screens. The eligibility helper has no
+  mail sender dependency or send operation.
+- Migration 20261201020000 adds tenant-scoped rounds, recipients and immutable
+  events; grants no runtime DELETE permission on them. It extends atomic program
+  deletion to count and remove all three tables while preserving other programs.
+
+The authenticated API remains rooted at `/api/v1/organizations/{org}/programs/{program}/activity-reminders`:
+GET lists candidates and paginated round summaries; POST `/rounds` creates with
+`commandId`; GET `/rounds/{round}` reads a checklist; POST
+`/rounds/{round}/participants/{enrollment}` writes `sent`, `version`, `commandId`;
+GET `/rounds/{round}/history` and `/email-history` return paginated histories.
+No request invokes WhatsApp or SES on the server; only an explicit browser link
+opens WhatsApp for the consultant to review and send.
+
+## Historical email implementation (superseded)
+
+The following records the previous implementation for maintenance of its retained
+history. It does not describe the current sending flow.
+
+Consultants could request a single email per selected participant from the program Activities page. This was an explicit action, not a scheduled campaign, using the existing SES sender and web base URL from `app.invitations`.
 
 ## Scope and eligibility
 

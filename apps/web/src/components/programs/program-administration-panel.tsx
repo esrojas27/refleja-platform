@@ -84,7 +84,8 @@ function EditProgramDialog({ program, onChanged, onClose, onSaved }: {
 const countLabels: Record<string, string> = { dimensions: "Dimensiones", sessions: "Sesiones", activities: "Actividades",
   participants: "Participantes", forms: "Formularios", submissions: "Entregas de formularios", answers: "Respuestas",
   files: "Archivos y versiones PDF", images: "Imágenes de respuestas", discProfiles: "Fichas DISC", schedules: "Fechas de sesiones",
-  invitations: "Invitaciones propias", notices: "Avisos", history: "Registros de historial" };
+  invitations: "Invitaciones propias", notices: "Avisos", history: "Registros de historial",
+  reminderRounds: "Rondas de recordatorios", reminderRecipients: "Registros de checklist" };
 
 function DeleteProgramDialog({ program, onClose }: { program: Program; onClose: () => void }) {
   const router = useRouter();

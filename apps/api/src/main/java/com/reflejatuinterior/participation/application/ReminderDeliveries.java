@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 public interface ReminderDeliveries {
-    record Person(UUID enrollmentId, String email, String name) {}
+    record Person(UUID enrollmentId, String email, String name, String phone, String country) {}
     record Attempt(String status, Instant requestedAt) {}
     List<Person> recipients(UUID org, UUID program);
     Attempt latest(UUID org, UUID program, UUID enrollment);

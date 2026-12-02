@@ -12,7 +12,6 @@ import com.reflejatuinterior.identity.ParticipantReminderMail;
 import com.reflejatuinterior.organization.OrganizationTenantContext;
 import com.reflejatuinterior.program.ProgramActivities;
 import com.reflejatuinterior.program.ProgramDirectory;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -27,24 +26,21 @@ public class ActivityReminderService {
     private final SessionSchedules schedules;
     private final SessionForms closures;
     private final ReminderDeliveries deliveries;
-    private final ParticipantReminderMail mail;
     private final TransactionTemplate transactions;
     private final ProgramJourney journey;
 
     ActivityReminderService(OrganizationAccess access, OrganizationTenantContext tenant, ProgramDirectory programs,
             ProgramActivities activities, ActivityAssignments assignments, SessionSchedules schedules, SessionForms closures,
-            ReminderDeliveries deliveries, ParticipantReminderMail mail, PlatformTransactionManager manager,ProgramJourney journey) {
+            ReminderDeliveries deliveries, PlatformTransactionManager manager,ProgramJourney journey) {
         this.access=access;this.tenant=tenant;this.programs=programs;this.activities=activities;
         this.assignments=assignments;this.schedules=schedules;this.closures=closures;
-        this.deliveries=deliveries;this.mail=mail;this.transactions=new TransactionTemplate(manager);
+        this.deliveries=deliveries;this.transactions=new TransactionTemplate(manager);
         this.journey=journey;
     }
     public record Preview(UUID enrollmentId,String name,String email,List<ParticipantReminderMail.Item> items,
                           String fingerprint,ReminderDeliveries.Attempt lastAttempt) {}
     public record Overview(String programName,List<Preview> items) {}
-    public record Result(UUID enrollmentId,String status) {}
     private record Authorized(OrganizationAccess.Context actor,ProgramDirectory.Summary program) {}
-    private record Prepared(ParticipantReminderMail.Message message,String status) {}
 
     public Overview preview(String subject,UUID org,UUID program) {
         return transactions.execute(tx -> {
@@ -54,33 +50,6 @@ public class ActivityReminderService {
                 .map(person -> preview(org,program,context.program().name(),person,definitions))
                 .filter(person -> !person.items().isEmpty()).toList());
         });
-    }
-    public Result send(String subject,UUID org,UUID program,UUID enrollment,UUID command,String fingerprint,String requestId) {
-        // A durable claim precedes the external side effect. Retrying this command never sends twice.
-        var prepared=transactions.execute(tx -> {
-            var context=authorize(subject,org,program,true);
-            var previous=deliveries.find(org,program,enrollment,command);
-            if(previous!=null) return new Prepared(null,previous.status());
-            var person=deliveries.recipients(org,program).stream().filter(p->p.enrollmentId().equals(enrollment)).findFirst().orElse(null);
-            if(person==null) return new Prepared(null,"SKIPPED");
-            var message=message(org,program,context.program().name(),person,activities.list(org,program));
-            if(message.items().isEmpty() || !fingerprint(message).equals(fingerprint)) return new Prepared(null,"SKIPPED");
-            if(!deliveries.claim(org,program,enrollment,command,context.actor().userId())) return new Prepared(null,"REQUESTED");
-            return new Prepared(message,null);
-        });
-        if(prepared.message()==null) return new Result(enrollment,prepared.status());
-        String result;
-        try { mail.send(prepared.message());result="SENT"; }
-        catch(ParticipantReminderMail.Unavailable e) { result="FAILED"; }
-        catch(RuntimeException e) { result="UNKNOWN"; }
-        final String status=result;
-        transactions.executeWithoutResult(tx -> {
-            tenant.activate(org);deliveries.finish(org,program,enrollment,command,status);
-        });
-        LoggerFactory.getLogger(ActivityReminderService.class).info(
-            "action=ACTIVITY_REMINDER actor={} organization={} program={} enrollment={} command={} requestId={} result={}",
-            subject,org,program,enrollment,command,requestId,status);
-        return new Result(enrollment,status);
     }
     private Authorized authorize(String subject,UUID org,UUID program,boolean lock) {
         OrganizationAccess.Context actor;

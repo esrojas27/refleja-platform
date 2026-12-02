@@ -15,12 +15,12 @@ class JdbcReminderDeliveries implements ReminderDeliveries {
     JdbcReminderDeliveries(JdbcTemplate jdbc) { this.jdbc=jdbc; }
     @Override public List<Person> recipients(UUID org,UUID program) {
         return jdbc.query("""
-            SELECT e.id,u.email,coalesce(nullif(btrim(concat_ws(' ',u.first_name,u.last_name)),''),u.email) participant_name
+            SELECT e.id,u.email,coalesce(nullif(btrim(u.full_name),''),nullif(btrim(concat_ws(' ',u.first_name,u.last_name)),''),'Participante') participant_name,u.phone,u.country
             FROM rti.enrollments e JOIN rti.organization_memberships m ON m.organization_id=e.organization_id AND m.id=e.participant_membership_id
             JOIN rti.users u ON u.id=m.user_id
             WHERE e.organization_id=? AND e.program_id=? AND e.status='ACTIVE' AND m.status='ACTIVE' AND u.status='ACTIVE'
             ORDER BY participant_name,e.id
-            """,(r,n)->new Person(r.getObject("id",UUID.class),r.getString("email"),r.getString("participant_name")),org,program);
+            """,(r,n)->new Person(r.getObject("id",UUID.class),r.getString("email"),r.getString("participant_name"),r.getString("phone"),r.getString("country")),org,program);
     }
     @Override public Attempt latest(UUID org,UUID program,UUID enrollment) {
         return one("SELECT status,requested_at FROM rti.activity_reminder_deliveries WHERE organization_id=? AND program_id=? AND enrollment_id=? ORDER BY requested_at DESC LIMIT 1",org,program,enrollment);

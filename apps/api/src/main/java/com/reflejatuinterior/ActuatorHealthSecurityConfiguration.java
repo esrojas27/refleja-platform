@@ -93,6 +93,9 @@ class ActuatorHealthSecurityConfiguration {
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/reports/export",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activities",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders/rounds/{roundId}",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders/rounds/{roundId}/history",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders/email-history",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activity-images/{imageId}").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/{enrollmentId}/welcome",
@@ -101,6 +104,8 @@ class ActuatorHealthSecurityConfiguration {
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders/{enrollmentId}",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders/rounds",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders/rounds/{roundId}/participants/{enrollmentId}",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/{enrollmentId}/administration",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/content/{kind}/{id}/archive",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/content/{kind}/{id}/move",
