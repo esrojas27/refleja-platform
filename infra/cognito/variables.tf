@@ -1,3 +1,19 @@
+variable "enable_organization_branding" {
+  description = "Enable organization logos and contextual Cognito welcome messages."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.enable_organization_branding || var.enable_ses_delivery
+    error_message = "Contextual welcome messages require Cognito DEVELOPER/SES email delivery."
+  }
+}
+
+variable "organization_logo_writer_role_name" {
+  description = "Existing application IAM role permitted to upload organization logos."
+  type        = string
+  default     = null
+}
+
 variable "aws_region" {
   description = "AWS region for the development Cognito User Pool."
   type        = string

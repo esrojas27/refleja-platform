@@ -1,83 +1,118 @@
-# Bienvenida del piloto IFX / Coach Ejecutivo
+# Bienvenida visual y logo por organización
 
-## Alcance aprobado el 2026-10-25
+## Comportamiento aprobado — 2026-12-03
 
-El usuario aprobó la guía revisada de seis páginas y decidió compartirla por
-Drive, no como adjunto. El enlace es:
+El diseño conserva los colores azul/celeste, la ilustración del portátil,
+el botón «Ingresar a Refleja», la guía y el contacto de Refleja Tu Interior.
+Solo el logo de la empresa cambia según la organización de la invitación.
+UFINET y su lema ya no son valores fijos de la plantilla. Sin logo, la cabecera
+muestra únicamente Refleja. Nombre y credenciales siguen siendo texto copiable.
 
+La guía es común para todas las organizaciones:
 https://drive.google.com/file/d/1kky3u0KHF4fN1g1DALHx6wT2Nexi-pVA/view?usp=sharing
 
-Una consulta HTTP sin cookies ni credenciales devolvió 200, con título
-`Guia_del_colaborador_Refleja_IFX.pdf - Google Drive`, sin solicitud de acceso.
-La disponibilidad y los permisos del archivo siguen siendo responsabilidad del
-propietario de Drive. Se recomienda probarlo también en incógnito y actualizar
-el mismo archivo mediante «Gestionar versiones», sin reemplazar su identificador.
+No se agregan plazos editoriales de registro ni flujos de activación directa.
+Las invitaciones al programa conservan sus reglas actuales.
 
-## Decisión temporal: contenido fijo del piloto
+## Carga del logo y permisos
 
-El programa aún no está creado. El usuario indicó dejar el contenido estático
-por ahora y parametrizarlo después. Por tanto, **todas las invitaciones de rol
-Colaborador usan temporalmente el mensaje del piloto**: Coach Ejecutivo, el
-enlace de esta guía y el plazo editorial del 30 de octubre de 2026. No hay una
-selección automática por organización/programa ni se atribuyen identificadores
-inexistentes. No utilizar este mensaje para otra empresa/cohorte sin adaptarlo.
+- Al crear una organización se puede elegir un logo opcional.
+- En Programas, el consultor puede abrir «Logo de la organización» para
+  cargarlo o reemplazarlo en una organización existente.
+- Solo un consultor activo de esa organización puede consultar su configuración
+  o modificarla. JWT con otros roles o acceso a otra organización no lo permite.
+- PNG/JPEG, hasta 2 MiB y 2048 píxeles por lado. Se verifica el contenido real,
+  se elimina metadato y se normaliza a un PNG de 600×200 sin deformar la imagen.
+  No se aceptan SVG, PDF ni URLs aportadas por el navegador.
+- La creación con logo conserva una única transacción de organización y membresía.
+  Si el logo falla, no queda una organización parcial. Si la transacción revierte
+  después de guardar el objeto, se elimina únicamente el objeto recién creado.
+- Se reutiliza `organizations.logo_s3_key`; no se necesitan migraciones ni
+  reemplazar los datos o usuarios actuales.
 
-Ese plazo no cambia la caducidad técnica de las invitaciones, los permisos,
-la aceptación ni las fechas del programa. No se usa `expiresAt` como fecha
-editorial. Debe revisarse el texto antes de nuevos envíos después del piloto.
+Los archivos se guardan en un bucket nuevo, exclusivo de logos públicos,
+bajo `logos/<organizationUUID>/<assetUUID>.png`. No se usan los buckets de
+respaldos ni los archivos privados de participantes. La lectura pública permite
+cargar imágenes desde el correo, sin listar ni escribir objetos. Las claves
+son inmutables; al cambiar el logo, los correos antiguos conservan su imagen.
 
-Se conserva el nombre real del destinatario y la URL de acceso por entorno,
-calculada desde `INVITATIONS_WEB_BASE_URL` + `/invitations`, no desde una URL
-de DEV fija. El remitente sigue siendo el de `INVITATIONS_SES_FROM`.
+## Un diseño, dos formas de envío
 
-## Mensaje
+`apps/api/src/main/resources/mail/welcome.html.tftpl` es el diseño común:
 
-- Asunto: «Tu espacio en Refleja Tu Interior ya está disponible».
-- Texto final aprobado, con los cinco beneficios y pasos de ingreso.
-- La guía se abre con «VER GUÍA DEL COLABORADOR», usando `target="_blank"` y
-  `rel="noopener noreferrer"` para solicitar una pestaña nueva sin acceso a la
-  ventana de origen. El cliente de correo controla la apertura final de enlaces.
-  No se afirma que haya adjunto.
-- Botón independiente «CREAR MI USUARIO», usando el mismo correo invitado.
-- Contacto: `marcayconexion@paularojas.com.co`.
-- Firma y lema aprobados; colores negro, blanco, rosa niebla, rosa y grafito.
-- Versiones HTML y texto plano; nombre personalizado escapado en HTML.
+1. Cuenta nueva o pendiente del cambio inicial: Cognito envía la bienvenida
+   combinada. `CustomMessage_AdminCreateUser` recibe el contexto de la
+   invitación almacenada y compone la cabecera correspondiente. Cognito sustituye
+   sus placeholders; la aplicación y el handler no reciben, generan ni guardan
+   contraseñas reales. La clave no lleva puntuación añadida.
+2. Cuenta confirmada: SES usa ese mismo diseño, con su logo, correo y la
+   instrucción de ingresar con la contraseña habitual. No muestra ni restablece
+   contraseñas. Colaborador, Líder y RRHH conservan sus permisos y usan la
+   estructura visual común.
 
-`CollaboratorWelcomeEmail` contiene únicamente la presentación. No descarga el
-PDF, no llama a Drive, no requiere un token de Google y no cambia permisos de
-compartición. No se agregan almacenamiento, secretos, librerías ni recursos AWS.
+`AwsInvitationGateway` consulta el logo por `Invitation.organizationId`,
+nunca por una URL de logo enviada por el navegador ni por otra organización
+activa en pantalla. Envía a Cognito solo el ID de organización, clave del logo,
+nombre del destinatario/organización y origen de acceso configurado.
+El handler comprueba que la clave pertenezca al mismo ID antes de construir
+la URL del bucket permitido. Sin contexto válido usa únicamente Refleja.
 
-Las invitaciones de Líder/RRHH conservan su contenido anterior. Cognito sigue
-administrando las credenciales iniciales por separado. Registrar una persona no
-envía el correo: se conservan el envío explícito por lote, la omisión de enviados,
-el reintento individual y la distinción entre fallo y aceptación por SES. `SENT`
-no garantiza entrega en inbox ni lectura.
+Los enlaces usan los orígenes de los callbacks de Cognito: una invitación de
+localhost vuelve a localhost y una de DEV vuelve a su portal. Un origen no
+registrado se descarta. Las imágenes generales siempre usan HTTPS público,
+también en pruebas locales. Guía, acceso y soporte son enlaces independientes.
+La apertura final en pestaña o ventana depende del cliente de correo.
 
-## Validación
+Los reenvíos explícitos, envío por lote, exclusión de enviados y bloqueo de
+reenvío de credenciales a cuentas confirmadas se conservan. No se envían correos
+por cargar o reemplazar un logo. Los otros mensajes de seguridad de Cognito,
+como recuperación de contraseña, se devuelven sin modificación.
 
-Las pruebas capturan solicitudes de un cliente SES simulado; no envían correos.
-Comprueban personalización, escape HTML, ambos enlaces, ausencia de adjuntos,
-fecha editorial independiente de caducidad, texto alternativo, beneficios,
-remitente/destinatario, URLs local/DEV/dominio futuro, contenido de Líder/RRHH y
-rechazo de una respuesta del proveedor sin `messageId`.
+## Configuración
 
-Verificación local completada: `mvn verify`, 348 pruebas sin fallos, errores ni
-omisiones, con PostgreSQL 18 desechable; compilación y empaquetado correctos.
-Chromium verificó la vista previa a 320, 375, 768 y 1440 píxeles, sin errores
-de página ni desbordamiento horizontal y con los tres enlaces esperados.
-Se inspeccionaron las capturas de móvil y escritorio. No se modificaron datos
-reales ni se enviaron correos. No se ha publicado este incremento en DEV.
+En `infra/cognito`, habilitar `enable_organization_branding=true` con
+`enable_ses_delivery=true` y configurar
+`organization_logo_writer_role_name` para el rol existente de la aplicación.
+Se crean el almacenamiento dedicado y el handler; el pool y el app client no
+se reemplazan. La autorización de registro permanece administrada.
 
-`WelcomeEmailPreview` (fuentes de test) genera una vista HTML/texto desde el
-mismo renderizador, con nombre ficticio y sin inicializar clientes AWS. Tras
-compilar las pruebas puede ejecutarse con `target/classes;target/test-classes`
-como classpath en Windows (usar `:` en Linux) y un directorio de salida.
+Terraform publica el bucket en Parameter Store:
+`/refleja-tu-interior/dev/ORGANIZATION_LOGOS_BUCKET`.
+`deploy-dev-on-instance.sh` lo incorpora al runtime y Compose lo pasa a la API.
+Para local, `.env` contiene `ORGANIZATION_LOGOS_BUCKET` y
+`INVITATIONS_COMBINED_WELCOME=true` tras habilitar el handler.
+`dev.mjs` pasa ambas opciones al backend. Las credenciales siguen usando el
+perfil AWS local y el rol EC2 en DEV.
 
-El usuario validó el incremento localmente, incluida la apertura de la guía,
-y autorizó su commit y push el 2026-10-25. La publicación en DEV requiere que
-terminen correctamente CI y el despliegue automático; el push por sí solo no
-confirma que la nueva versión esté desplegada.
+La configuración de AWS está habilitada y la validación local fue aprobada
+por el usuario el 2026-12-03, con autorización de commit, push y despliegue.
+Local y DEV comparten el pool de Cognito. La publicación se comprueba contra
+el commit exacto, el resultado de CI, la revisión en ejecución y su salud;
+el push por sí solo no confirma un despliegue.
 
-Después del despliegue, el consultor podrá enviar deliberadamente una invitación a un destinatario que
-haya consentido recibirla y revisar guía, credenciales, spam y aceptación. Las
-pruebas automáticas no sustituyen la revisión en clientes reales de correo.
+## Validación y publicación
+
+Las pruebas cubren permisos entre organizaciones, carga inválida, fallo de
+almacenamiento, aislamiento de logos para una misma cuenta, escape HTML,
+ausencia de contraseñas en cuentas confirmadas y conservación de los estados
+de Cognito. La infraestructura se prueba con proveedores simulados y el
+handler con eventos ficticios, incluyendo origen local y rechazo de orígenes
+desconocidos. No se envían correos en las pruebas automáticas.
+
+Se verificó el renderizador real de AWS con dos organizaciones ficticias y
+lectura pública HTTPS de sus logos; los dos objetos de prueba se retiraron
+al terminar. No se crearon usuarios ni se modificaron datos de participantes.
+
+La validación local incluye creación con logo, modificación de una organización
+existente, bienvenida nueva/reenviada y cuentas ya confirmadas. Los correos
+ya recibidos no cambian. Se verificaron 457 pruebas de API y 439 de interfaz,
+además de las pruebas específicas, seis de infraestructura y cuatro del handler.
+
+El despliegue completo incluye los PNG generales en
+`apps/web/public/email/welcome-v1/`. Deben seguir disponibles para los correos
+recibidos. Para la validación inicial se habilitaron esos PNG mediante una ruta
+estática del proxy; sus contenedores y release se conservaron. La copia anterior
+de Caddyfile está en
+`/srv/refleja/application/runtime/welcome-preview/Caddyfile.before`.
+Al publicar este incremento, el contenedor web podrá servir los mismos PNG y
+la ruta temporal ya no será necesaria. No retirar los recursos versionados.

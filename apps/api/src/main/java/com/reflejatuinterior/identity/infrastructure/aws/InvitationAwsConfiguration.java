@@ -44,7 +44,8 @@ class InvitationAwsConfiguration {
             @Value("${app.invitations.ses-from:}") String sender,
             @Value("${app.invitations.web-base-url:}") String webBase,
             @Value("${app.invitations.combined-welcome:false}") boolean combinedWelcome,
-            @Value("${app.security.cognito.issuer-uri:}") String issuer) {
+            @Value("${app.security.cognito.issuer-uri:}") String issuer,
+            com.reflejatuinterior.organization.OrganizationBranding branding) {
         var settings = new Settings(region, pool, sender, webBase, combinedWelcome);
         if (!enabled || !settings.valid() || !issuer.equals("https://cognito-idp." + region + ".amazonaws.com/" + pool)) {
             return new DisabledGateway();
@@ -60,7 +61,7 @@ class InvitationAwsConfiguration {
         var ses = SesV2Client.builder().region(Region.of(region)).credentialsProvider(credentials)
                 .overrideConfiguration(overrides).httpClientBuilder(UrlConnectionHttpClient.builder()
                         .connectionTimeout(Duration.ofSeconds(5)).socketTimeout(Duration.ofSeconds(10))).build();
-        return new AwsInvitationGateway(cognito, ses, settings, credentials);
+        return new AwsInvitationGateway(cognito, ses, settings, credentials, branding);
     }
 
     record Settings(String region, String pool, String sender, String webBase, boolean combinedWelcome) {

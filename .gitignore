@@ -27,6 +27,8 @@ dist/
 
 # Backend build output
 target/
+__pycache__/
+*.py[cod]
 
 # Terraform local state and cache
 *.tfvars

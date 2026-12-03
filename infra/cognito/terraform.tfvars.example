@@ -14,6 +14,11 @@ logout_urls = [
 ses_sender_email    = "replace-with-a-verified-ses-email"
 enable_ses_delivery = false
 
+# Optional organization logos and contextual welcomes. Enable only with SES delivery.
+# Logos are intentionally public email artwork in a separate bucket; never participant files.
+enable_organization_branding = false
+organization_logo_writer_role_name = null # Existing DEV application role, e.g. rti-dev-application.
+
 # Optional rotation to another identity already verified in SES. Keep the original
 # ses_sender_email unchanged to avoid replacing/deleting the managed identity.
 # ses_delivery_sender_email = "marcayconexion@paularojas.com.co"

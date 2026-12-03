@@ -6,6 +6,8 @@ on:
       - ".github/workflows/dev-infrastructure-gate.yml"
       - "infra/dev/bootstrap-state/**"
       - "infra/dev/platform/**"
+      - "infra/cognito/**"
+      - "apps/api/src/main/resources/mail/**"
       - "scripts/*backup*"
   push:
     branches: [master]
@@ -13,6 +15,8 @@ on:
       - ".github/workflows/dev-infrastructure-gate.yml"
       - "infra/dev/bootstrap-state/**"
       - "infra/dev/platform/**"
+      - "infra/cognito/**"
+      - "apps/api/src/main/resources/mail/**"
       - "scripts/*backup*"
   workflow_dispatch:
 
@@ -34,6 +38,7 @@ jobs:
         root:
           - infra/dev/bootstrap-state
           - infra/dev/platform
+          - infra/cognito
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: hashicorp/setup-terraform@v4.0.1
@@ -49,6 +54,13 @@ jobs:
       - name: Validate configuration
         working-directory: ${{ matrix.root }}
         run: terraform validate -no-color
+      - name: Test welcome template without AWS access
+        if: matrix.root == 'infra/cognito'
+        working-directory: infra/cognito
+        run: terraform test -no-color
+      - name: Test contextual email rendering without sending messages
+        if: matrix.root == 'infra/cognito'
+        run: python3 -m unittest discover -s infra/cognito/welcome -p 'test_*.py'
       - name: Check backup scripts
         if: matrix.root == 'infra/dev/platform'
         run: |

@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.ObjectMapper;
 
 @AutoConfigureMockMvc
-@Import(CognitoAuthenticationIntegrationTests.JwtTestConfiguration.class)
+@Import({CognitoAuthenticationIntegrationTests.JwtTestConfiguration.class, OrganizationCreationIntegrationTests.LogoTestConfiguration.class})
 @TestPropertySource(properties = "app.security.operator-organization-id=01900000-0000-7000-8000-000000000810")
 class OrganizationCreationIntegrationTests extends PostgreSqlIntegrationTestSupport {
     private final UUID operator = uuid7(0x810);
@@ -36,8 +36,20 @@ class OrganizationCreationIntegrationTests extends PostgreSqlIntegrationTestSupp
     @Autowired MockMvc mvc;
     @Autowired JwtEncoder encoder;
     @Autowired ObjectMapper json;
+    @Autowired com.reflejatuinterior.organization.application.OrganizationLogoStorage logoStorage;
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class LogoTestConfiguration {
+        @org.springframework.context.annotation.Bean @org.springframework.context.annotation.Primary
+        com.reflejatuinterior.organization.application.OrganizationLogoStorage testLogoStorage() {
+            return org.mockito.Mockito.mock(com.reflejatuinterior.organization.application.OrganizationLogoStorage.class);
+        }
+    }
 
     @BeforeEach void setup() {
+        org.mockito.Mockito.reset(logoStorage);
+        org.mockito.Mockito.when(logoStorage.publicUrl(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(call -> "https://logos.example.test/" + call.getArgument(0));
         clean();
         insertUser(user);
         insertOrganization(operator);
@@ -75,6 +87,58 @@ class OrganizationCreationIntegrationTests extends PostgreSqlIntegrationTestSupp
                 .andExpect(jsonPath("$.roles[0]").value("CONSULTANT"))
                 .andExpect(jsonPath("$.canCreateOrganizations").value(true));
         assertThat(jdbcTemplate.queryForObject("select count(*) from rti.programs", Long.class)).isZero();
+    }
+
+    private byte[] png() throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(120, 40, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", bytes);
+        return bytes.toByteArray();
+    }
+
+    @Test void createsOrganizationWithOptionalLogoAndScopesLaterChanges() throws Exception {
+        var response=mvc.perform(multipart("/api/v1/organizations")
+                .file(new org.springframework.mock.web.MockMultipartFile("logo", "company.png", "image/png", png()))
+                .param("name", "Empresa con logo").param("defaultTimeZone", "America/Bogota").header("Authorization", bearer))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.version").value(1)).andReturn().getResponse();
+        String organization=json.readTree(response.getContentAsString()).path("id").asText();
+        String firstKey=jdbcTemplate.queryForObject("select logo_s3_key from rti.organizations where id=?", String.class, UUID.fromString(organization));
+        assertThat(firstKey).startsWith("logos/"+organization+"/").endsWith(".png");
+        mvc.perform(get("/api/v1/organizations/"+organization+"/logo").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.logoUrl").value("https://logos.example.test/"+firstKey));
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/v1/organizations/"+organization+"/logo")
+                .file(new org.springframework.mock.web.MockMultipartFile("logo", "new.png", "image/png", png())).header("Authorization", bearer))
+                .andExpect(status().isOk());
+        assertThat(jdbcTemplate.queryForObject("select logo_s3_key from rti.organizations where id=?", String.class, UUID.fromString(organization))).isNotEqualTo(firstKey);
+        org.mockito.Mockito.verify(logoStorage, org.mockito.Mockito.never()).delete(org.mockito.ArgumentMatchers.anyString());
+        var other=uuid7(0x816); insertUser(other);
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/v1/organizations/"+organization+"/logo")
+                .file(new org.springframework.mock.web.MockMultipartFile("logo", "company.png", "image/png", png()))
+                .header("Authorization", token("cognito-"+other))).andExpect(status().isNotFound());
+    }
+
+    @Test void badLogoOrUnavailableStorageDoesNotLeaveAPartialOrganization() throws Exception {
+        mvc.perform(multipart("/api/v1/organizations")
+                .file(new org.springframework.mock.web.MockMultipartFile("logo", "fake.png", "image/png", "<script>bad</script>".getBytes()))
+                .param("name", "Invalid logo").param("defaultTimeZone", "UTC").header("Authorization", bearer))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].field").value("logo"));
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.organizations", Long.class)).isEqualTo(1L);
+        org.mockito.Mockito.doThrow(new com.reflejatuinterior.organization.OrganizationBranding.StorageUnavailable())
+                .when(logoStorage).put(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString());
+        mvc.perform(multipart("/api/v1/organizations")
+                .file(new org.springframework.mock.web.MockMultipartFile("logo", "company.png", "image/png", png()))
+                .param("name", "Storage failure").param("defaultTimeZone", "UTC").header("Authorization", bearer))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("LOGO_STORAGE_UNAVAILABLE"));
+        assertThat(jdbcTemplate.queryForObject("select count(*) from rti.organizations", Long.class)).isEqualTo(1L);
+    }
+
+    @ParameterizedTest @ValueSource(strings={"COMPANY_ADMIN", "LEADER", "COLLABORATOR"})
+    void onlyConsultantsCanReadOrUpdateLogoSettings(String role) throws Exception {
+        jdbcTemplate.update("update rti.membership_roles set role=? where membership_id=?", role, membership);
+        mvc.perform(get("/api/v1/organizations/"+operator+"/logo").header("Authorization", bearer)).andExpect(status().isForbidden());
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/v1/organizations/"+operator+"/logo")
+                .file(new org.springframework.mock.web.MockMultipartFile("logo", "company.png", "image/png", png())).header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        org.mockito.Mockito.verifyNoInteractions(logoStorage);
     }
 
     @Test void anonymousInvalidAndUnknownIdentityCannotWrite() throws Exception {

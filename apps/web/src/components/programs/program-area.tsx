@@ -10,6 +10,7 @@ import { ProgramModal } from "@/components/programs/program-modal";
 import { ProgramLifecyclePanel } from "@/components/programs/program-lifecycle-panel";
 import { ProgramAdministrationPanel } from "@/components/programs/program-administration-panel";
 import { programStatusLabels } from "@/lib/programs/program-lifecycle";
+import { OrganizationLogoPanel } from "@/components/organizations/organization-logo-panel";
 import { createProgramFromTemplate, createProgramTemplate, getProgramTemplateReadiness, listProgramTemplates,
   programTemplateErrorMessage, type ProgramTemplate,
   type ProgramTemplateReadiness } from "@/lib/programs/program-template-api";
@@ -40,6 +41,7 @@ export function ProgramArea({ organizationId, mode, programId }: {
     <p className="rti-kicker">Espacio del consultor</p>
     <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">{mode === "create" ? "Crear programa" : mode === "detail" ? "Detalle del programa" : "Programas"}</h1>
     {identity && <p className="mt-3 break-words text-sm text-muted-foreground">Organización: <span className="font-semibold text-foreground">{identity.organizations.find(org => org.id === organizationId)?.name}</span></p>}
+    {identity && canCreate && mode === "list" && <OrganizationLogoPanel key={organizationId} organizationId={organizationId} />}
     {message && <p className="mt-5 rounded-2xl border border-border/70 bg-muted/60 px-4 py-3 text-sm" role="status">{message}</p>}
     {identity && (mode === "list" ? <ProgramList organizationId={organizationId} canCreate={canCreate} />
       : mode === "create" ? canCreate ? <CreateProgramForm organizationId={organizationId} /> : <p className="mt-4" role="status">No tienes permiso para crear programas.</p>

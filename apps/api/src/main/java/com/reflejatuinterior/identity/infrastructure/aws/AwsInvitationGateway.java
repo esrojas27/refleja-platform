@@ -25,9 +25,17 @@ class AwsInvitationGateway implements InvitationGateway, AutoCloseable {
     private final SesV2Client ses;
     private final InvitationAwsConfiguration.Settings settings;
     private final DefaultCredentialsProvider credentials;
+    private final com.reflejatuinterior.organization.OrganizationBranding branding;
     AwsInvitationGateway(CognitoIdentityProviderClient cognito, SesV2Client ses,
                          InvitationAwsConfiguration.Settings settings, DefaultCredentialsProvider credentials) {
+        this(cognito, ses, settings, credentials, null);
+    }
+
+    AwsInvitationGateway(CognitoIdentityProviderClient cognito, SesV2Client ses,
+                         InvitationAwsConfiguration.Settings settings, DefaultCredentialsProvider credentials,
+                         com.reflejatuinterior.organization.OrganizationBranding branding) {
         this.cognito = cognito; this.ses = ses; this.settings = settings; this.credentials = credentials;
+        this.branding = branding;
     }
 
     @Override public Account provision(Person person) {
@@ -64,7 +72,7 @@ class AwsInvitationGateway implements InvitationGateway, AutoCloseable {
         if (!welcomeAvailable(invitation)) throw new Conflict();
         try {
             var response = cognito.adminCreateUser(AdminCreateUserRequest.builder().userPoolId(settings.pool())
-                    .username(invitation.email()).messageAction(MessageActionType.RESEND)
+                    .username(invitation.email()).messageAction(MessageActionType.RESEND).clientMetadata(welcomeMetadata(invitation))
                     .desiredDeliveryMediums(DeliveryMediumType.EMAIL).forceAliasCreation(false)
                     .userAttributes(attribute("email", invitation.email())).build());
             return "cognito:" + response.responseMetadata().requestId();
@@ -80,7 +88,7 @@ class AwsInvitationGateway implements InvitationGateway, AutoCloseable {
                 var response = cognito.adminCreateUser(AdminCreateUserRequest.builder().userPoolId(settings.pool())
                         // This pool uses email as its username attribute. Cognito returns an internal UUID
                         // from AdminGetUser, but AdminCreateUser RESEND expects the original email identifier.
-                        .username(invitation.email()).messageAction(MessageActionType.RESEND)
+                        .username(invitation.email()).messageAction(MessageActionType.RESEND).clientMetadata(welcomeMetadata(invitation))
                         .desiredDeliveryMediums(DeliveryMediumType.EMAIL).forceAliasCreation(false)
                         .userAttributes(attribute("email", invitation.email())).build());
                 if (settings.combinedWelcome()) return "cognito:" + response.responseMetadata().requestId();
@@ -95,11 +103,11 @@ class AwsInvitationGateway implements InvitationGateway, AutoCloseable {
             // This link grants nothing. The API lists/accepts only invitations matching the validated Access Token sub.
             String url = settings.webBase().replaceAll("/+$", "") + "/invitations";
             boolean collaborator = invitation.role() == InvitedRole.COLLABORATOR;
-            String text = collaborator ? CollaboratorWelcomeEmail.text(invitationName(invitation), url) : accessInvitationText(invitation, url);
+            String text = CollaboratorWelcomeEmail.text(invitationName(invitation), invitation.email(), url)
+                    + (collaborator ? "" : "\nRol de acceso: " + roleLabel(invitation.role()) + ".\n");
             var body = Body.builder().text(Content.builder().data(text).charset("UTF-8").build());
-            if (collaborator) {
-                body.html(Content.builder().data(CollaboratorWelcomeEmail.html(invitationName(invitation), url)).charset("UTF-8").build());
-            }
+            var logo = branding == null ? null : branding.find(invitation.organizationId()).orElse(null);
+            body.html(Content.builder().data(CollaboratorWelcomeEmail.html(invitationName(invitation), invitation.email(), url, logo)).charset("UTF-8").build());
             var response = ses.sendEmail(SendEmailRequest.builder().fromEmailAddress(settings.sender())
                     .destination(Destination.builder().toAddresses(invitation.email()).build())
                     .content(EmailContent.builder().simple(Message.builder()
@@ -110,6 +118,18 @@ class AwsInvitationGateway implements InvitationGateway, AutoCloseable {
             if (response.messageId() == null || response.messageId().isBlank()) throw new DeliveryUnavailable();
             return response.messageId();
         } catch (RuntimeException exception) { throw deliveryFailure("INVITATION", exception); }
+    }
+
+    private java.util.Map<String,String> welcomeMetadata(Invitation invitation) {
+        var values = new java.util.HashMap<String,String>();
+        values.put("organizationId", invitation.organizationId().toString());
+        values.put("recipientName", invitationName(invitation));
+        values.put("portalOrigin", settings.webBase().replaceAll("/+$", ""));
+        if (branding != null) branding.find(invitation.organizationId()).ifPresent(logo -> {
+            values.put("organizationLogoKey", logo.key());
+            values.put("organizationName", logo.organizationName());
+        });
+        return values;
     }
 
     private static String accessInvitationText(Invitation invitation, String url) {

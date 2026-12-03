@@ -17,6 +17,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 class OrganizationCreationController {
@@ -46,5 +48,23 @@ class OrganizationCreationController {
     }
 
     record CreateRequest(@NotBlank @Size(max = 255) String name, @NotBlank @Size(max = 255) String defaultTimeZone) {}
+
+    @PostMapping(path = "/api/v1/organizations", consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<OrganizationResponse> createWithLogo(@AuthenticationPrincipal Jwt jwt,
+            @Valid @ModelAttribute MultipartRequest input, HttpServletRequest request) {
+        String requestId = UUID.randomUUID().toString();
+        request.setAttribute("rti.requestId", requestId);
+        byte[] logo = null;
+        if (input.logo() != null) {
+            if (input.logo().getSize() > 2 * 1024 * 1024) throw new com.reflejatuinterior.organization.OrganizationBranding.InvalidLogo();
+            try { logo=input.logo().getBytes(); }
+            catch (java.io.IOException invalid) { throw new com.reflejatuinterior.organization.OrganizationBranding.InvalidLogo(); }
+        }
+        var result = create.execute(jwt.getSubject(), input.name(), input.defaultTimeZone(), logo, requestId);
+        return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).header("X-Request-ID", requestId)
+                .body(new OrganizationResponse(result.id(), result.name(), result.status(), result.defaultTimeZone(), result.version()));
+    }
+
+    record MultipartRequest(@NotBlank @Size(max=255) String name, @NotBlank @Size(max=255) String defaultTimeZone, MultipartFile logo) {}
     record OrganizationResponse(UUID id, String name, String status, String defaultTimeZone, long version) {}
 }

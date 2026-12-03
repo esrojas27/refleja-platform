@@ -9,11 +9,12 @@ mock_provider "aws" {
 }
 
 variables {
-  aws_region                = "us-east-1"
-  cognito_domain_prefix     = "sender-rotation-test"
-  ses_sender_email          = "original@example.test"
-  ses_delivery_sender_email = null
-  enable_ses_delivery       = true
+  enable_organization_branding = false
+  aws_region                   = "us-east-1"
+  cognito_domain_prefix        = "sender-rotation-test"
+  ses_sender_email             = "original@example.test"
+  ses_delivery_sender_email    = null
+  enable_ses_delivery          = true
 }
 
 run "retains_original_sender_without_override" {

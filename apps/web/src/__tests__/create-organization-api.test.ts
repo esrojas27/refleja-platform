@@ -29,6 +29,19 @@ describe("Organization API", () => {
     await expect(createOrganization({ name: "Example", defaultTimeZone: "UTC" })).rejects.toEqual(new OrganizationRequestError(401));
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it("uploads the optional logo as multipart without allowing caller roles or setting a broken boundary", async () => {
+    setup();
+    const file=new File(["test image"], "logo.png", {type:"image/png"});
+    const fetchMock=vi.fn().mockResolvedValue({status:201,json:async()=>({id:"created"})});
+    vi.stubGlobal("fetch", fetchMock);
+    await createOrganization({name:"Empresa",defaultTimeZone:"UTC",logo:file});
+    const request=fetchMock.mock.calls[0][1];
+    expect(request.headers).toEqual({Authorization:"Bearer test-access"});
+    expect(request.body).toBeInstanceOf(FormData);
+    expect(request.body.get("logo")).toBe(file);
+    expect(request.body.get("name")).toBe("Empresa");
+    expect(request.body.has("roles")).toBe(false);
+  });
   it("uses stable validation codes and ignores raw error details and unknown fields", async () => {
     setup(); vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 400, json: async () => ({
       code: "VALIDATION_ERROR", message: "SQL private details", errors: [{ field: "name" }, { field: "secret" }], requestId: "raw-secret",

@@ -14,8 +14,16 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(assignableTypes = OrganizationCreationController.class)
+@RestControllerAdvice(assignableTypes = {OrganizationCreationController.class, OrganizationLogoController.class})
 class OrganizationCreationErrorHandler {
+    @ExceptionHandler(com.reflejatuinterior.organization.OrganizationBranding.InvalidLogo.class)
+    ResponseEntity<ErrorResponse> invalidLogo(HttpServletRequest request) {
+        return error(request, 400, "VALIDATION_ERROR", List.of(new FieldError("logo", "INVALID_VALUE", "Use PNG/JPG up to 2 MB and 2048 pixels per side.")));
+    }
+    @ExceptionHandler(com.reflejatuinterior.organization.OrganizationBranding.StorageUnavailable.class)
+    ResponseEntity<ErrorResponse> logoUnavailable(HttpServletRequest request) { return error(request, 503, "LOGO_STORAGE_UNAVAILABLE", List.of()); }
+    @ExceptionHandler(com.reflejatuinterior.identity.application.OrganizationUnavailableException.class)
+    ResponseEntity<ErrorResponse> missing(HttpServletRequest request) { return error(request, 404, "ORGANIZATION_NOT_AVAILABLE", List.of()); }
     @ExceptionHandler(IdentityAccessDeniedException.class)
     ResponseEntity<ErrorResponse> denied(HttpServletRequest request) {
         return error(request, 403, "FORBIDDEN", List.of());

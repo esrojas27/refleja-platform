@@ -50,6 +50,7 @@ printf 'POSTGRES_SUPERUSER_PASSWORD=%s\n' "$(get_parameter POSTGRES_SUPERUSER_PA
 printf 'RTI_MIGRATOR_PASSWORD=%s\n' "$(get_parameter RTI_MIGRATOR_PASSWORD)" >>"${runtime_tmp}"
 printf 'RTI_APP_PASSWORD=%s\n' "$(get_parameter RTI_APP_PASSWORD)" >>"${runtime_tmp}"
 printf 'INVITATIONS_SES_FROM=%s\n' "$(get_parameter INVITATIONS_SES_FROM)" >>"${runtime_tmp}"
+printf 'ORGANIZATION_LOGOS_BUCKET=%s\n' "$(get_parameter ORGANIZATION_LOGOS_BUCKET)" >>"${runtime_tmp}"
 chmod 0600 "${runtime_tmp}"
 mv -f "${runtime_tmp}" "${runtime_env}"
 

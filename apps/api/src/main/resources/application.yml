@@ -30,6 +30,9 @@ spring:
         default_schema: rti
 
 app:
+  organization-logos:
+    bucket: ${ORGANIZATION_LOGOS_BUCKET:}
+    region: ${INVITATIONS_AWS_REGION:us-east-1}
   invitations:
     enabled: ${INVITATIONS_ENABLED:false}
     aws-region: ${INVITATIONS_AWS_REGION:}

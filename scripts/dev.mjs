@@ -95,7 +95,7 @@ export function invitationEnvironment(backend, frontend) {
       !backend.COGNITO_ISSUER_URI.endsWith(`/${backend.INVITATIONS_COGNITO_USER_POOL_ID}`)) {
     throw new Error('El User Pool de invitaciones no coincide con autenticacion.');
   }
-  return Object.fromEntries(['INVITATIONS_ENABLED', ...required, 'AWS_PROFILE']
+  return Object.fromEntries(['INVITATIONS_ENABLED', 'INVITATIONS_COMBINED_WELCOME', ...required, 'AWS_PROFILE']
     .filter(key => backend[key]).map(key => [key, backend[key]]));
 }
 
@@ -335,6 +335,7 @@ async function main() {
       COGNITO_ISSUER_URI: backend.COGNITO_ISSUER_URI, COGNITO_JWK_SET_URI: backend.COGNITO_JWK_SET_URI,
       COGNITO_APP_CLIENT_ID: backend.COGNITO_APP_CLIENT_ID, CORS_ALLOWED_ORIGINS: auth.origin,
       OPERATOR_ORGANIZATION_ID: backend.OPERATOR_ORGANIZATION_ID || '',
+      ORGANIZATION_LOGOS_BUCKET: backend.ORGANIZATION_LOGOS_BUCKET || '',
       ...invitations,
       SERVER_ADDRESS: '127.0.0.1', SERVER_PORT: String(apiPort) };
     const api = launch(...packageCommand('mvn', ['spring-boot:run']), { cwd: path.join(root, 'apps', 'api'), env: apiEnv, log: path.join(logDir, 'api.log') });

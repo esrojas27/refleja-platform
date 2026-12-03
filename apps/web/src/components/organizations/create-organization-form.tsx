@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { fetchCurrentIdentity, IdentityRequestError } from "@/lib/auth/authenticated-api";
 import { createOrganization, OrganizationRequestError, type Organization } from "@/lib/organizations/create-organization";
+import { OrganizationLogoPicker } from "@/components/organizations/organization-logo-picker";
 
 export function CreateOrganizationForm() {
   const [allowed, setAllowed] = useState(false);
@@ -11,6 +12,7 @@ export function CreateOrganizationForm() {
   const [pending, setPending] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [name, setName] = useState("");
+  const [logo, setLogo] = useState<File>();
   const [zone, setZone] = useState("America/Bogota");
   const [message, setMessage] = useState("Comprobando permiso de creación…");
   const [fields, setFields] = useState<string[]>([]);
@@ -48,10 +50,10 @@ export function CreateOrganizationForm() {
     const controller = new AbortController();
     active.current = controller;
     try {
-      const result = await createOrganization({ name: name.trim(), defaultTimeZone: zone }, controller.signal);
+      const result = await createOrganization({ name: name.trim(), defaultTimeZone: zone, ...(logo ? { logo } : {}) }, controller.signal);
       if (controller.signal.aborted) return;
       setCreated(result);
-      setMessage("Organización creada.");
+      setMessage(logo ? "Organización creada con su logo. Se usará en sus correos de bienvenida." : "Organización creada.");
     } catch (error) {
       if (controller.signal.aborted) return;
       const failure = error instanceof OrganizationRequestError ? error : new OrganizationRequestError(0);
@@ -59,7 +61,7 @@ export function CreateOrganizationForm() {
       if (failure.status === 401 || failure.status === 403) setAllowed(false);
       const unknownOutcome = failure.status === 0 || failure.status >= 500;
       setUncertain(unknownOutcome);
-      const detail = failure.status === 400 ? "Revisa el nombre y la zona horaria."
+      const detail = failure.status === 400 ? failure.fields.includes("logo") ? "El logo debe ser PNG o JPG, de hasta 2 MB y 2048 píxeles por lado." : "Revisa el nombre y la zona horaria."
         : failure.status === 401 ? "Tu sesión venció. Inicia sesión de nuevo."
         : failure.status === 403 ? "Ya no tienes permiso para crear organizaciones."
         : failure.status === 409 ? "No se pudo crear por un conflicto. Comprueba tu cuenta antes de reintentar."
@@ -106,6 +108,7 @@ export function CreateOrganizationForm() {
               ? "Introduce una zona horaria válida, por ejemplo America/Bogota."
               : "Identificador IANA, por ejemplo America/Bogota o Europe/Madrid."}</p>
           </div>
+          <OrganizationLogoPicker file={logo} onChange={setLogo} disabled={pending || uncertain} />
           <button disabled={pending || uncertain} className="rti-button-primary">
             {pending ? "Creando…" : "Crear organización"}
           </button>

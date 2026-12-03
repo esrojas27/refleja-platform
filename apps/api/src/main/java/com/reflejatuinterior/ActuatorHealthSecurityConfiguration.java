@@ -72,6 +72,8 @@ class ActuatorHealthSecurityConfiguration {
                                 "/api/v1/me/programs/{programId}/activity-images/{imageId}",
                                 "/api/v1/me/programs/{programId}/disc-profile").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/organizations").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/organizations/{organizationId}/logo").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/organizations/{organizationId}/logo").authenticated()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/organizations/{organizationId}/programs",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/status",

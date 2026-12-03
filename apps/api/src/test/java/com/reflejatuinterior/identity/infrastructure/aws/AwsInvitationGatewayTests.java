@@ -84,27 +84,21 @@ class AwsInvitationGatewayTests {
         assertThat(request.getValue().destination().toAddresses()).containsExactly("collaborator@example.test");
         assertThat(message.attachments()).isEmpty();
         assertThat(message.body().text().data())
-                .contains("Hola, Collab & <Orator>:")
-                .contains("¡Tu espacio en Refleja Tu Interior ya está disponible!")
-                .contains("programa Coach Ejecutivo")
+                .contains("Hola, Collab & <Orator>:", "Te damos la bienvenida a Refleja Tu Interior.")
+                .contains("Cuenta de Refleja\ncollaborator@example.test")
                 .contains("[VER GUÍA DEL COLABORADOR]\n" + CollaboratorWelcomeEmail.GUIDE_URL)
-                .contains("[CREAR MI USUARIO]\nhttp://localhost:3000/invitations")
-                .contains("30 de octubre de 2026")
-                .contains("Utiliza el mismo correo electrónico en el que recibiste esta invitación")
-                .contains("marcayconexion@paularojas.com.co")
-                .contains("Equipo Refleja Tu Interior")
-                .contains("Tu historia, tu mayor diferencial.")
-                .doesNotContain("secret-cognito-subject", "secret-cognito-username", "adjunta", "20 de septiembre de 2026");
+                .contains("[INGRESAR A REFLEJA]\nhttp://localhost:3000/invitations")
+                .contains("contraseña habitual", "marcayconexion@paularojas.com.co")
+                .doesNotContain("secret-cognito-subject", "secret-cognito-username", "Clave temporal", "30 de octubre");
         assertThat(message.body().html().data())
                 .contains("Hola, <strong>Collab &amp; &lt;Orator&gt;</strong>")
-                .contains("href=\"" + CollaboratorWelcomeEmail.GUIDE_URL + "\" target=\"_blank\" rel=\"noopener noreferrer\"")
-                .contains(">VER GUÍA DEL COLABORADOR</a>")
+                .contains("collaborator@example.test", "contraseña habitual")
+                .contains("href=\"" + CollaboratorWelcomeEmail.GUIDE_URL.replace("&", "&amp;") + "\" target=\"_blank\" rel=\"noopener noreferrer\"")
                 .contains("href=\"http://localhost:3000/invitations\"")
-                .contains(">CREAR MI USUARIO</a>")
-                .contains("30 de octubre de 2026")
+                .contains(">Ingresar a Refleja</a>")
                 .contains("href=\"mailto:marcayconexion@paularojas.com.co\"")
-                .contains("#111111", "#f5e7ed", "#e8b8ca", "#444144")
-                .doesNotContain("secret-cognito-subject", "secret-cognito-username", "adjunta", "#922f3b", "<Orator>");
+                .contains("https://reflejati.com/email/welcome-v1/laptop.png", "#082a55", "#c7f0fa")
+                .doesNotContain("secret-cognito-subject", "secret-cognito-username", "Clave temporal", "{####}", "<Orator>", "30 de octubre");
     }
 
     @Test
@@ -118,13 +112,13 @@ class AwsInvitationGatewayTests {
             var request = ArgumentCaptor.forClass(SendEmailRequest.class);
             verify(ses).sendEmail(request.capture());
             String target = base.replaceAll("/+$", "") + "/invitations";
-            assertThat(request.getValue().content().simple().body().text().data()).contains("[CREAR MI USUARIO]\n" + target);
+            assertThat(request.getValue().content().simple().body().text().data()).contains("[INGRESAR A REFLEJA]\n" + target);
             assertThat(request.getValue().content().simple().body().html().data()).contains("href=\"" + target + "\"");
         }
     }
 
     @Test
-    void leaderAndHrKeepTheirAccessInvitationWithoutTheCollaboratorPilotGuide() {
+    void leaderAndHrKeepTheirRolesAndUseTheGenericWelcomeWithoutPassword() {
         for (var role : new InvitedRole[]{InvitedRole.LEADER, InvitedRole.COMPANY_ADMIN}) {
             var ses = mock(SesV2Client.class);
             when(ses.sendEmail(any(SendEmailRequest.class))).thenReturn(SendEmailResponse.builder().messageId("sent").build());
@@ -135,25 +129,21 @@ class AwsInvitationGatewayTests {
             verify(ses).sendEmail(request.capture());
             var message = request.getValue().content().simple();
             assertThat(message.subject().data()).isEqualTo("Invitación a Refleja Tu Interior");
-            assertThat(message.body().html()).isNull();
+            assertThat(message.body().html().data()).contains("/refleja.png", "contraseña habitual").doesNotContain("Clave temporal", "UFINET");
             assertThat(message.body().text().data()).contains(role == InvitedRole.LEADER ? "Líder" : "RRHH")
-                    .contains("https://app.example.test/invitations", "La invitación no vence")
-                    .doesNotContain(CollaboratorWelcomeEmail.GUIDE_URL, "Coach Ejecutivo", "30 de octubre");
+                    .contains("https://app.example.test/invitations", CollaboratorWelcomeEmail.GUIDE_URL)
+                    .doesNotContain("Clave temporal", "Coach Ejecutivo", "30 de octubre");
         }
     }
 
     @Test
-    void welcomeEscapesAllPersonalizedHtmlAndContainsTheApprovedBenefits() {
-        var html = CollaboratorWelcomeEmail.html("Ana <script>alert('x')</script> & \"Equipo\"", "https://app.example.test/invitations");
-        assertThat(html).contains("Ana &lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;Equipo&quot;")
-                .doesNotContain("<script>");
-        String text = CollaboratorWelcomeEmail.text("Ana Martínez", "https://app.example.test/invitations");
-        for (String benefit : new String[]{"Consultar tu progreso.", "Acceder a las sesiones y actividades asignadas.",
-                "Compartir tus reflexiones y comentarios.", "Recibir retroalimentación de tu consultor.",
-                "Reconocer tus aprendizajes y avances durante el proceso."}) {
-            assertThat(text).contains(benefit);
-            assertThat(html).contains(benefit);
-        }
+    void welcomeEscapesRecipientFieldsWithoutReinterpretingTemplateTokens() {
+        var html = CollaboratorWelcomeEmail.html("Ana <script>alert('x')</script> & \"Equipo\" ${invitation_url}",
+                "ana+<test>&@example.test", "https://app.example.test/invitations?a=1&b=2");
+        assertThat(html).contains("Ana &lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;Equipo&quot; ${invitation_url}")
+                .contains("ana+&lt;test&gt;&amp;@example.test")
+                .contains("href=\"https://app.example.test/invitations?a=1&amp;b=2\"")
+                .doesNotContain("<script>", "Clave temporal", "{####}");
     }
 
     @Test
@@ -190,6 +180,56 @@ class AwsInvitationGatewayTests {
             assertThatThrownBy(()->gateway.resendWelcome(invitation(role))).isInstanceOf(com.reflejatuinterior.identity.CollaboratorInvitations.Conflict.class);
             org.mockito.Mockito.verify(cognito,org.mockito.Mockito.never()).adminCreateUser(any(AdminCreateUserRequest.class));
         }
+    }
+
+    @Test void sameAccountInTwoOrganizationsReceivesOnlyTheCorrespondingLogo() {
+        var branding=mock(com.reflejatuinterior.organization.OrganizationBranding.class);
+        var cognito=mock(CognitoIdentityProviderClient.class);
+        var ses=mock(SesV2Client.class);
+        when(ses.sendEmail(any(SendEmailRequest.class))).thenReturn(SendEmailResponse.builder().messageId("sent").build());
+        var gateway=new AwsInvitationGateway(cognito, ses,
+                new InvitationAwsConfiguration.Settings("us-east-1", "pool", "sender@example.test", "http://localhost:3000"), null, branding);
+        var first=invitation(InvitedRole.COLLABORATOR);
+        var second=invitation(InvitedRole.COLLABORATOR);
+        when(branding.find(first.organizationId())).thenReturn(java.util.Optional.of(
+                new com.reflejatuinterior.organization.OrganizationBranding.Logo("Empresa A & <Equipo>", "logos/a.png", "https://logos.example.test/a.png")));
+        when(branding.find(second.organizationId())).thenReturn(java.util.Optional.of(
+                new com.reflejatuinterior.organization.OrganizationBranding.Logo("Empresa B", "logos/b.png", "https://logos.example.test/b.png")));
+        gateway.sendInvitation(first); gateway.sendInvitation(second);
+        var messages=ArgumentCaptor.forClass(SendEmailRequest.class);
+        verify(ses, org.mockito.Mockito.times(2)).sendEmail(messages.capture());
+        assertThat(messages.getAllValues().get(0).content().simple().body().html().data())
+                .contains("https://logos.example.test/a.png", "Empresa A &amp; &lt;Equipo&gt;")
+                .doesNotContain("https://logos.example.test/b.png", "UFINET", "Movemos fibras", "Clave temporal", "src=\"http://localhost");
+        assertThat(messages.getAllValues().get(1).content().simple().body().html().data())
+                .contains("https://logos.example.test/b.png").doesNotContain("https://logos.example.test/a.png", "Clave temporal");
+        org.mockito.Mockito.verifyNoInteractions(cognito);
+    }
+
+    @Test void cognitoResendCarriesOrganizationContextWithoutPasswordOrUserSuppliedLogoUrls() {
+        var branding=mock(com.reflejatuinterior.organization.OrganizationBranding.class);
+        var cognito=mock(CognitoIdentityProviderClient.class); var ses=mock(SesV2Client.class);
+        var invitation=invitation(InvitedRole.COLLABORATOR);
+        String key="logos/"+invitation.organizationId()+"/"+UUID.randomUUID()+".png";
+        when(branding.find(invitation.organizationId())).thenReturn(java.util.Optional.of(
+                new com.reflejatuinterior.organization.OrganizationBranding.Logo("Empresa", key, "https://logos.example.test/"+key)));
+        when(cognito.adminGetUser(any(AdminGetUserRequest.class))).thenReturn(AdminGetUserResponse.builder()
+                .username("internal").enabled(true).userStatus(UserStatusType.FORCE_CHANGE_PASSWORD)
+                .userAttributes(attribute("sub", invitation.cognitoSubject()), attribute("email", invitation.email())).build());
+        when(cognito.adminCreateUser(any(AdminCreateUserRequest.class))).thenReturn(AdminCreateUserResponse.builder().build());
+        var gateway=new AwsInvitationGateway(cognito, ses,
+                new InvitationAwsConfiguration.Settings("us-east-1", "pool", "sender@example.test", "https://reflejati.com"), null, branding);
+        var reply=mock(AdminCreateUserResponse.class);
+        var metadata=mock(software.amazon.awssdk.services.cognitoidentityprovider.model.CognitoIdentityProviderResponseMetadata.class);
+        when(metadata.requestId()).thenReturn("welcome-request");
+        when(reply.responseMetadata()).thenReturn(metadata);
+        when(cognito.adminCreateUser(any(AdminCreateUserRequest.class))).thenReturn(reply);
+        gateway.resendWelcome(invitation);
+        var request=ArgumentCaptor.forClass(AdminCreateUserRequest.class); verify(cognito).adminCreateUser(request.capture());
+        assertThat(request.getValue().clientMetadata()).containsEntry("organizationId", invitation.organizationId().toString())
+                .containsEntry("organizationLogoKey", key).doesNotContainKeys("password", "temporaryPassword", "organizationLogoUrl");
+        assertThat(request.getValue().temporaryPassword()).isNull();
+        org.mockito.Mockito.verifyNoInteractions(ses);
     }
 
     private static Invitation invitation(InvitedRole role) {

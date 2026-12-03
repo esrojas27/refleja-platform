@@ -39,6 +39,13 @@ resource "aws_cognito_user_pool" "development" {
   auto_verified_attributes = ["email"]
   mfa_configuration        = "OFF"
 
+  dynamic "lambda_config" {
+    for_each = var.enable_organization_branding ? [1] : []
+    content {
+      custom_message = aws_lambda_function.organization_welcome[0].arn
+    }
+  }
+
   username_configuration {
     case_sensitive = false
   }
@@ -46,12 +53,26 @@ resource "aws_cognito_user_pool" "development" {
   admin_create_user_config {
     allow_admin_create_user_only = true
 
-    invite_message_template {
-      email_subject = "Tu invitación a Refleja Tu Interior"
-      email_message = templatefile("${path.module}/invitation.html.tftpl", {
-        invitation_url = "${trimsuffix(var.callback_urls[0], "/account")}/invitations"
-      })
-      sms_message = "Usuario: {username}. Clave temporal: {####}"
+    dynamic "invite_message_template" {
+      for_each = var.enable_organization_branding ? [] : [1]
+      content {
+        email_subject = "Tu invitación a Refleja Tu Interior"
+        email_message = templatefile("${path.module}/../../apps/api/src/main/resources/mail/welcome.html.tftpl", {
+          organization_brand = ""
+          recipient_greeting = "¡Tu espacio ya está disponible!"
+          intro              = "Tienes una invitación para participar en la plataforma. Ingresa con estos datos:"
+          account_email      = "{username}"
+          temporary_password_row = templatefile("${path.module}/invitation.html.tftpl", {
+            assets_base = "${trimsuffix(var.callback_urls[0], "/account")}/email/welcome-v1"
+          })
+          access_instructions = "Al ingresar por primera vez, elige una nueva clave y acepta tu invitación."
+          invitation_url      = "${trimsuffix(var.callback_urls[0], "/account")}/invitations"
+          assets_base         = "${trimsuffix(var.callback_urls[0], "/account")}/email/welcome-v1"
+          guide_url           = "https://drive.google.com/file/d/1kky3u0KHF4fN1g1DALHx6wT2Nexi-pVA/view?usp=sharing"
+          support_email       = "marcayconexion@paularojas.com.co"
+        })
+        sms_message = "Usuario: {username}. Clave temporal: {####}"
+      }
     }
   }
 

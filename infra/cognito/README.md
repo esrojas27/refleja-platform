@@ -6,6 +6,49 @@ grupos, Identity Pools ni secretos de cliente.
 
 ## Invitación con clave temporal y estilos de acceso
 
+### Logo por organización
+
+`enable_organization_branding=true` habilita un bucket dedicado exclusivamente
+a logos públicos y un trigger `CustomMessage_AdminCreateUser`. Requiere
+`enable_ses_delivery=true`. El trigger usa el mismo diseño HTML de la API y el
+contexto de la invitación que transmite el backend: ID de organización, clave
+inmutable del logo, nombre y origen de acceso. No recibe contraseñas reales;
+Cognito sustituye sus placeholders y conserva el cambio obligatorio inicial.
+Sin logo o sin contexto, se muestra únicamente Refleja. No se usan UFINET ni
+su lema como valores predeterminados, y los otros mensajes de seguridad no se
+modifican.
+
+Configura `organization_logo_writer_role_name` con el rol de la aplicación.
+Terraform publica el nombre del bucket en Parameter Store
+`/refleja-tu-interior/dev/ORGANIZATION_LOGOS_BUCKET`; el despliegue lo lee para
+la API. En local, copia `terraform output -raw organization_logos_bucket` a
+`ORGANIZATION_LOGOS_BUCKET` en `.env` y usa
+`INVITATIONS_COMBINED_WELCOME=true` después de habilitar el trigger.
+
+Los enlaces de acceso usan únicamente orígenes de los callbacks registrados:
+localhost vuelve a localhost; DEV vuelve a su portal. Las imágenes del correo
+siempre usan URLs públicas HTTPS, incluso durante pruebas locales. Los logos
+anteriores no se borran al reemplazarlos para conservar los correos recibidos.
+La política pública permite solamente leer `logos/*` en el nuevo bucket, sin
+listar, escribir ni exponer archivos de participantes o respaldos. No hace
+público ningún bucket existente.
+
+Validación sin enviar correo: `terraform test` y
+`python -m unittest discover -s welcome -p 'test_*.py'`.
+
+### Diseño común y orden de publicación
+
+La bienvenida visual comparte su diseño con SES en
+`apps/api/src/main/resources/mail/welcome.html.tftpl`. Para actualizar **solo el
+diseño** con el envío combinado ya activo, publica primero API/web y comprueba
+los recursos públicos de `/email/welcome-v1/`; después revisa y aplica la
+plantilla de Cognito. El despliegue de aplicación no aplica este Terraform.
+No se cambian las contraseñas de las cuentas confirmadas. Ejecuta
+`terraform test` para comprobar la plantilla y el remitente con AWS simulado.
+Consulta `docs/architecture/ifx-pilot-welcome-email.md` para ambas variantes,
+vistas previas y orden de publicación. El procedimiento siguiente corresponde
+a habilitar por primera vez el envío combinado, no a una actualización visual.
+
 Aplica primero la plantilla de Cognito y comprueba que el enlace apunte al entorno
 correcto. Después activa `RTI_DEV_COMBINED_WELCOME=true` en las variables del
 entorno `development` de GitHub y publica la aplicación. Las cuentas pendientes de
