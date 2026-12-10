@@ -48,7 +48,7 @@ class ContentAdministrationController {
     ResponseEntity<Void> activity(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID organizationId, @PathVariable UUID programId,
             @PathVariable UUID id, @Valid @RequestBody ActivityRequest input, HttpServletRequest request) {
         var rid = EnrollmentController.requestId(request);
-        service.editActivity(jwt.getSubject(), organizationId, programId, id, input.version(), input.title(), input.instructions(), input.youtubeUrl(), null, rid);
+        service.editActivity(jwt.getSubject(), organizationId, programId, id, input.version(), input.title(), input.instructions(), input.youtubeUrl(), null, input.privateActivity(), rid);
         return done(rid);
     }
     @PutMapping("/activities/{id}/survey")
@@ -91,7 +91,7 @@ class ContentAdministrationController {
             @Size(max=10000) String sessionObjective, @NotNull @PositiveOrZero Long version) {}
     record ObjectiveRequest(@Size(max=10000) String sessionObjective, @NotNull @PositiveOrZero Long version) {}
     record ActivityRequest(@NotBlank @Size(max=255) String title, @NotBlank @Size(max=10000) String instructions,
-            @Size(max=2048) String youtubeUrl, @NotNull @PositiveOrZero Long version) {}
+            @Size(max=2048) String youtubeUrl, @NotNull @PositiveOrZero Long version, Boolean privateActivity) {}
     record SurveyRequest(@NotBlank @Size(max=255) String title, @Size(max=2000) String instructions,
             @NotNull @Size(min=1,max=20) List<@Valid QuestionRequest> questions, @NotNull @PositiveOrZero Long version) {}
     record VersionRequest(@NotNull @PositiveOrZero Long version) {}

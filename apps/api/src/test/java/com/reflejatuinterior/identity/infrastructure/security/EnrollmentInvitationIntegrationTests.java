@@ -150,13 +150,14 @@ class EnrollmentInvitationIntegrationTests extends PostgreSqlIntegrationTestSupp
         assertThat(roles(membership(enrollment))).containsExactly(role);
         mvc.perform(get("/api/v1/me").header("Authorization", token(SUBJECT)).param("organizationId", organization.toString()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value(role));
-        // Existing ADR-003 policy applies: both roles can read program metadata,
-        // but this increment does not grant participant-management access.
+        // HR can consult enrollments without receiving invitation administration data.
         mvc.perform(get("/api/v1/organizations/" + organization + "/programs/" + program)
                         .header("Authorization", token(SUBJECT)))
                 .andExpect(status().isOk());
-        mvc.perform(get(path(organization, program)).header("Authorization", token(SUBJECT)))
-                .andExpect(status().isForbidden());
+        var list = mvc.perform(get(path(organization, program)).header("Authorization", token(SUBJECT)));
+        if ("COMPANY_ADMIN".equals(role)) list.andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0));
+        else list.andExpect(status().isForbidden());
     }
 
     @ParameterizedTest @ValueSource(strings = {"CONSULTANT", "SUPER_ADMIN", "HR"})
@@ -204,10 +205,12 @@ class EnrollmentInvitationIntegrationTests extends PostgreSqlIntegrationTestSupp
     }
 
     @ParameterizedTest @ValueSource(strings = {"COMPANY_ADMIN", "LEADER", "COLLABORATOR", "SUPER_ADMIN"})
-    void onlyAnActualTenantConsultantCanCreateAndListParticipants(String role) throws Exception {
+    void hrCanListParticipantsButOnlyConsultantsCanCreateOrSend(String role) throws Exception {
         actorRole(role);
         create(organization, program, valid(EMAIL)).andExpect(status().isForbidden());
-        mvc.perform(get(path(organization, program)).header("Authorization", consultant)).andExpect(status().isForbidden());
+        var list = mvc.perform(get(path(organization, program)).header("Authorization", consultant));
+        if ("COMPANY_ADMIN".equals(role)) list.andExpect(status().isOk());
+        else list.andExpect(status().isForbidden());
         send(organization, program).andExpect(status().isForbidden());
         verifyNoInteractions(gateway);
     }

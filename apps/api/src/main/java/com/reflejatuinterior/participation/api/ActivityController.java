@@ -53,11 +53,27 @@ class ActivityController {
             @Valid @RequestBody CreateActivityRequest input, HttpServletRequest request) {
         var id = EnrollmentController.requestId(request);
         var result = service.create(jwt.getSubject(), organizationId, programId, input.sessionId(), input.title(),
-                input.instructions(), input.youtubeUrl(), null, input.position(), id);
+                input.instructions(), input.youtubeUrl(), null, input.position(), Boolean.TRUE.equals(input.privateActivity()), id);
         var location = "/api/v1/organizations/" + organizationId + "/programs/" + programId
                 + "/activities/" + result.id();
         return ResponseEntity.created(URI.create(location)).cacheControl(CacheControl.noStore())
                 .header("X-Request-ID", id).body(result);
+    }
+
+    @GetMapping("/api/v1/organizations/{organizationId}/programs/{programId}/activity-overview")
+    ResponseEntity<ActivityListResponse> overview(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID organizationId,
+            @PathVariable UUID programId, @RequestParam(defaultValue = "false") boolean definitionsOnly,
+            @RequestParam(defaultValue = "false") boolean includeArchived, HttpServletRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ActivityListResponse(service.overview(
+                jwt.getSubject(), organizationId, programId, definitionsOnly, includeArchived, EnrollmentController.requestId(request))));
+    }
+
+    @GetMapping("/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/{enrollmentId}/progress")
+    ResponseEntity<ActivityService.ParticipantProgress> participantProgress(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID organizationId, @PathVariable UUID programId, @PathVariable UUID enrollmentId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.participantProgress(
+                jwt.getSubject(), organizationId, programId, enrollmentId, EnrollmentController.requestId(request)));
     }
 
     @GetMapping(path = "/api/v1/me/programs/{programId}/activities", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -88,7 +104,7 @@ class ActivityController {
                                  @NotBlank @Size(max = 255) String title,
                                  @NotBlank @Size(max = 10000) String instructions,
                                  @Size(max = 2048) String youtubeUrl,
-                                 @Positive int position) {}
+                                 @Positive int position, Boolean privateActivity) {}
     record ReviewActivityRequest(@NotNull ActivityReviewDecision decision,
                                  @Size(max = 5000) String comment) {}
     record ActivityListResponse(List<ActivityService.ActivityResponse> items) {}

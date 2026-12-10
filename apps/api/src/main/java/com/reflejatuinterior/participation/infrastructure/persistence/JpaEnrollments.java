@@ -38,6 +38,15 @@ class JpaEnrollments implements Enrollments, com.reflejatuinterior.program.Progr
                 result.getTotalElements(), result.getTotalPages());
     }
 
+    @Override public Page collaborators(UUID organizationId, UUID programId, int page, int size) {
+        var rows = repository.collaborators(organizationId, programId, PageRequest.of(page, size));
+        return new Page(rows.getContent().stream().map(JpaEnrollments::data).toList(), page, size,
+                rows.getTotalElements(), rows.getTotalPages());
+    }
+
+    @Override public Optional<Data> collaborator(UUID organizationId, UUID programId, UUID enrollmentId) {
+        return repository.collaborator(organizationId, programId, enrollmentId).map(JpaEnrollments::data);
+    }
     @Override public Optional<Data> find(UUID organizationId, UUID programId, UUID enrollmentId) {
         return repository.findByOrganizationIdAndProgramIdAndId(organizationId, programId, enrollmentId).map(JpaEnrollments::data);
     }

@@ -22,7 +22,7 @@ export type ProgramActivity = {
   id: string; organizationId: string; programId: string; moduleId: string; sessionId: string;
   dimensionName: string; dimensionPosition: number; sessionName: string; sessionPosition: number;
   title: string; instructions: string; youtubeUrl: string | null; dueDate: string | null; position: number; version: number;
-  assignees: ActivityAssignee[]; archived?: boolean;
+  assignees: ActivityAssignee[]; archived?: boolean; privateActivity?: boolean;
 };
 export type AssignedActivity = Omit<ProgramActivity, "assignees"> & {
   assignmentId: string; assignmentStatus: ActivityAssignmentStatus; responseText: string | null;
@@ -34,6 +34,7 @@ export type AssignedActivity = Omit<ProgramActivity, "assignees"> & {
 export type ActivityInput = {
   sessionId: string; title: string; instructions: string; youtubeUrl: string | null; dueDate?: string;
   position: number;
+  privateActivity?: boolean;
 };
 export type ActivityReviewInput = { decision: "APPROVE" | "REQUEST_CHANGES"; comment: string | null };
 export type ActivitySurveyAnswerInput = { questionId: string; values: string[]; image?: File };
@@ -103,6 +104,18 @@ const request=activityRequest;
 
 export const listProgramActivities = (organizationId: string, programId: string, signal?: AbortSignal, includeArchived = false) =>
   request<{ items: ProgramActivity[] }>(programActivitiesPath(organizationId, programId) + (includeArchived ? "?includeArchived=true" : ""), "GET", 200, undefined, signal);
+
+export const listProgramOverview = (org: string, program: string, signal?: AbortSignal, definitionsOnly = false) =>
+  activityRequest<{ items: ProgramActivity[] }>(`${programsPath(org)}/${encodeURIComponent(program)}/activity-overview?definitionsOnly=${definitionsOnly}&includeArchived=${definitionsOnly}`, "GET", 200, undefined, signal);
+
+export type ParticipantProgress = {
+  firstName: string | null; lastName: string | null; email: string;
+  items: { id: string; moduleId: string; sessionId: string; dimensionName: string; sessionName: string;
+    title: string; restricted: boolean; delivery: ActivityAssignee | null }[];
+};
+
+export const getParticipantProgress = (org: string, program: string, enrollment: string, signal?: AbortSignal) =>
+  activityRequest<ParticipantProgress>(`${programsPath(org)}/${encodeURIComponent(program)}/enrollments/${encodeURIComponent(enrollment)}/progress`, "GET", 200, undefined, signal);
 
 export const createProgramActivity = (organizationId: string, programId: string, input: ActivityInput,
   signal?: AbortSignal) => request<ProgramActivity>(programActivitiesPath(organizationId, programId),

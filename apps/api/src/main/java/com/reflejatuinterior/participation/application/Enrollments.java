@@ -8,6 +8,8 @@ import java.util.UUID;
 public interface Enrollments {
     Data create(UUID organizationId, UUID programId, UUID membershipId, UUID invitationId);
     Page list(UUID organizationId, UUID programId, int page, int size);
+    Page collaborators(UUID organizationId, UUID programId, int page, int size);
+    Optional<Data> collaborator(UUID organizationId, UUID programId, UUID enrollmentId);
     List<Data> findInvited(UUID organizationId, UUID programId);
     Optional<Data> find(UUID organizationId, UUID programId, UUID enrollmentId);
     Data lock(UUID organizationId, UUID programId, UUID enrollmentId);

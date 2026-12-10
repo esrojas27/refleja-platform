@@ -25,17 +25,18 @@ export function ProgramWorkspace({
   children: ReactNode;
 }) {
   const pathname = usePathname();
-  const [permissions, setPermissions] = useState({ organizationId: "", disc: false, results: false, files: false });
+  const [permissions, setPermissions] = useState({ organizationId: "", disc: false, results: false, files: false, hr: false });
   const programPath = `${programsPath(organizationId)}/${encodeURIComponent(programId)}`;
 
   useEffect(() => {
     const controller = new AbortController();
     fetchCurrentIdentity(organizationId, controller.signal)
       .then(identity => { if (!controller.signal.aborted) setPermissions({ organizationId,
-        files: identity.activeOrganizationId === organizationId && identity.roles.some(role => ["CONSULTANT","LEADER","COMPANY_ADMIN"].includes(role)),
+        hr: identity.activeOrganizationId === organizationId && identity.roles.includes("COMPANY_ADMIN") && !identity.roles.includes("CONSULTANT"),
+        files: identity.activeOrganizationId === organizationId && (identity.roles.includes("CONSULTANT") || identity.roles.includes("LEADER") && !identity.roles.includes("COMPANY_ADMIN")),
         disc: identity.activeOrganizationId === organizationId && identity.roles.some(role => ["CONSULTANT","LEADER","COMPANY_ADMIN"].includes(role)),
         results: identity.activeOrganizationId === organizationId && identity.roles.includes("CONSULTANT") }); })
-      .catch(() => { if (!controller.signal.aborted) setPermissions({ organizationId, disc: false, results: false, files: false }); });
+      .catch(() => { if (!controller.signal.aborted) setPermissions({ organizationId, disc: false, results: false, files: false, hr: false }); });
     return () => controller.abort();
   }, [organizationId]);
 
@@ -57,7 +58,7 @@ export function ProgramWorkspace({
       href: `${programPath}/enrollments`,
       label: "Colaboradores",
       icon: UsersRound,
-      active: current => current === `${programPath}/enrollments`,
+      active: current => current === `${programPath}/enrollments` || current.startsWith(`${programPath}/enrollments/`),
     },
     {
       href: `${programPath}/activities`,
@@ -101,7 +102,7 @@ export function ProgramWorkspace({
           <p className="mt-2 text-lg font-semibold">Programa</p>
         </div>
         <nav aria-label="Secciones del programa" className="rti-workspace-nav">
-          {items.map(item => {
+          {items.filter(item => !["Agenda", "Actividades"].includes(item.label) || permissions.organizationId === organizationId && !permissions.hr).map(item => {
             const Icon = item.icon;
             const selected = item.active(pathname);
             return (
@@ -129,7 +130,10 @@ export function ProgramWorkspace({
         </div>
       </aside>
       <div className="rti-workspace-content"><ProgramStateProvider organizationId={organizationId} programId={programId}
-        pathname={pathname}>{children}</ProgramStateProvider></div>
+        pathname={pathname}>{permissions.organizationId === organizationId && permissions.hr
+          && ["agenda", "activities", "reports", "survey-results", "files"].some(section => pathname === `${programPath}/${section}`)
+            ? <p className="rti-surface p-6" role="status">Esta sección no está disponible para RRHH.</p>
+            : children}</ProgramStateProvider></div>
     </div>
   );
 }

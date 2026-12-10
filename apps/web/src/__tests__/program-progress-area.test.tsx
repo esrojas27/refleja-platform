@@ -2,13 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { ProgramProgressArea } from "@/components/programs/program-progress-area";
 import { fetchCurrentIdentity, IdentityRequestError } from "@/lib/auth/authenticated-api";
-import { listProgramActivities, type ProgramActivity } from "@/lib/participation/activity-api";
+import { listProgramActivities, listProgramOverview, type ProgramActivity } from "@/lib/participation/activity-api";
 
 vi.mock("@/lib/auth/authenticated-api", async original => ({
   ...await original<typeof import("@/lib/auth/authenticated-api")>(), fetchCurrentIdentity: vi.fn(),
 }));
 vi.mock("@/lib/participation/activity-api", async original => ({
-  ...await original<typeof import("@/lib/participation/activity-api")>(), listProgramActivities: vi.fn(),
+  ...await original<typeof import("@/lib/participation/activity-api")>(), listProgramActivities: vi.fn(), listProgramOverview: vi.fn(),
 }));
 
 const identity = { cognitoSubject: "subject", user: { id: "user", email: "consultant@example.test", firstName: null, lastName: null },
@@ -43,10 +43,19 @@ it("renders the consultant operational view by participant, dimension and sessio
   expect(listProgramActivities).toHaveBeenCalledWith("org-a", "program-a", expect.any(AbortSignal));
 });
 
-it("does not load operational data for a non-consultant", async () => {
+it("uses the separate read-only progress data for HR", async () => {
+  vi.mocked(fetchCurrentIdentity).mockResolvedValue({ ...identity, roles: ["COMPANY_ADMIN"] });
+  vi.mocked(listProgramOverview).mockResolvedValue({ items: [{ ...activity, privateActivity: true }] });
+  render(<ProgramProgressArea organizationId="org-a" programId="program-a" />);
+  expect(await screen.findByRole("heading", { name: "Avance por colaborador" })).toBeTruthy();
+  expect(listProgramOverview).toHaveBeenCalledWith("org-a", "program-a", expect.any(AbortSignal));
+  expect(listProgramActivities).not.toHaveBeenCalled();
+});
+
+it("does not load program progress for a leader", async () => {
   vi.mocked(fetchCurrentIdentity).mockResolvedValue({ ...identity, roles: ["LEADER"] });
   render(<ProgramProgressArea organizationId="org-a" programId="program-a" />);
-  expect(await screen.findByText(/Sólo un consultor autorizado/)).toBeTruthy();
+  expect(await screen.findByText(/No tienes permiso para consultar el progreso/)).toBeTruthy();
   expect(listProgramActivities).not.toHaveBeenCalled();
 });
 

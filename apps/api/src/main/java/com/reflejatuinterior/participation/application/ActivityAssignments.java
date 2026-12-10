@@ -12,6 +12,7 @@ public interface ActivityAssignments {
     void assignScheduledSession(UUID organizationId, UUID programId, UUID sessionId, Collection<UUID> enrollmentIds);
     List<Data> listByActivities(UUID organizationId, UUID programId, Collection<UUID> activityIds);
     List<Data> listOwned(UUID organizationId, UUID programId, UUID enrollmentId);
+    List<Data> listForEnrollment(UUID organizationId, UUID programId, UUID enrollmentId);
     Optional<Data> submit(UUID organizationId, UUID programId, UUID activityId, UUID enrollmentId,
             String responseText);
     Optional<Data> review(UUID organizationId, UUID programId, UUID activityId, UUID assignmentId,

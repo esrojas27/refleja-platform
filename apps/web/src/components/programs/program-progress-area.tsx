@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchCurrentIdentity, IdentityRequestError } from "@/lib/auth/authenticated-api";
-import { ActivityRequestError, activityErrorMessage, listProgramActivities,
+import { ActivityRequestError, activityErrorMessage, listProgramActivities, listProgramOverview,
   type ProgramActivity } from "@/lib/participation/activity-api";
 import { ConsultantProgressOverview } from "@/components/participation/progress-overview";
 
@@ -18,10 +18,10 @@ export function ProgramProgressArea({ organizationId, programId }: { organizatio
     async function load() {
       try {
         const identity = await fetchCurrentIdentity(organizationId, controller.signal);
-        if (identity.activeOrganizationId !== organizationId || !identity.roles.includes("CONSULTANT")) {
-          setMessage("Sólo un consultor autorizado puede consultar el progreso del programa."); return;
+        if (identity.activeOrganizationId !== organizationId || !identity.roles.some(role => role === "CONSULTANT" || role === "COMPANY_ADMIN")) {
+          setMessage("No tienes permiso para consultar el progreso del programa."); return;
         }
-        const result = await listProgramActivities(organizationId, programId, controller.signal);
+        const result = await (identity.roles.includes("CONSULTANT") ? listProgramActivities : listProgramOverview)(organizationId, programId, controller.signal);
         if (!controller.signal.aborted) {
           setActivities(result.items);
           setMessage(result.items.length ? "" : "Aún no hay actividades asignadas para calcular progreso.");

@@ -40,8 +40,8 @@ export const editSessionObjective = (org: string, program: string, id: string,
   input: { sessionObjective: string; version: number }, signal?: AbortSignal) =>
   request(org, program, `sessions/${encodeURIComponent(id)}/objective`, "PUT", input, signal);
 export const editActivity = (org: string, program: string, id: string,
-  input: { title: string; instructions: string; youtubeUrl: string | null; version: number }, signal?: AbortSignal) =>
-  request(org, program, `activities/${encodeURIComponent(id)}`, "PUT", { title: input.title, instructions: input.instructions, youtubeUrl: input.youtubeUrl, version: input.version }, signal);
+  input: { title: string; instructions: string; youtubeUrl: string | null; version: number; privateActivity?: boolean }, signal?: AbortSignal) =>
+  request(org, program, `activities/${encodeURIComponent(id)}`, "PUT", { title: input.title, instructions: input.instructions, youtubeUrl: input.youtubeUrl, version: input.version, privateActivity: input.privateActivity }, signal);
 export const editSurvey = (org: string, program: string, activity: string, input: EvaluationInput & { version: number }, signal?: AbortSignal) =>
   request<ActivityEvaluation>(org, program, `activities/${encodeURIComponent(activity)}/survey`, "PUT",
     { title: input.title, instructions: input.instructions, questions: input.questions.map(q => ({ prompt: q.prompt, type: q.type, position: q.position, ...(q.options ? { options: q.options } : {}) })), version: input.version }, signal, 200);

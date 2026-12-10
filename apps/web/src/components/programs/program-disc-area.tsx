@@ -15,6 +15,7 @@ function DiscArea({organizationId,programId}:{organizationId:string;programId:st
   const [items,setItems]=useState<ProgramDiscParticipant[]>([]),[selectedId,setSelectedId]=useState<string>();
   const [message,setMessage]=useState("Consultando fichas DISC…"),[loading,setLoading]=useState(true),[notice,setNotice]=useState("");
   const [attempt,setAttempt]=useState(0);
+  const [canReadFiles, setCanReadFiles] = useState(false);
   useEffect(()=>{
     const controller=new AbortController();
     async function load(){try{
@@ -22,6 +23,7 @@ function DiscArea({organizationId,programId}:{organizationId:string;programId:st
       if(identity.activeOrganizationId!==organizationId||!identity.roles.some(r=>["CONSULTANT","LEADER","COMPANY_ADMIN"].includes(r))){
         setMessage("Solo consultores, líderes y RRHH autorizados del programa pueden consultar las fichas DISC.");return;
       }
+      setCanReadFiles(identity.roles.includes("CONSULTANT") || identity.roles.includes("LEADER") && !identity.roles.includes("COMPANY_ADMIN"));
       const response=await listProgramDiscProfiles(organizationId,programId,controller.signal);
       if(!controller.signal.aborted){setItems(response.items);setMessage(response.items.length?"":identity.roles.includes("CONSULTANT")?"No hay colaboradores registrados disponibles en este programa.":"No hay colaboradores activos o completados disponibles en este programa.");}
     }catch(error){if(!controller.signal.aborted)setMessage(discErrorMessage(error instanceof IdentityRequestError?new DiscRequestError(error.status):error));}
@@ -53,7 +55,7 @@ function DiscArea({organizationId,programId}:{organizationId:string;programId:st
         {selected.profile?.needsUpdate&&<p className="mt-4 rounded-xl bg-muted p-3 text-sm">Esta ficha fue registrada como texto. Está pendiente ingresar sus cuatro porcentajes; no se han calculado valores automáticamente.</p>}
         {canEdit?<DiscForm key={selected.profile?.version??"new"} organizationId={organizationId} programId={programId} participant={selected} onSaved={saved}/>
           :<div className="mx-auto mt-5 max-w-xl"><DiscRadar values={values(selected)}/></div>}
-        <DiscPdfVersions organizationId={organizationId} programId={programId} enrollmentId={selected.enrollmentId} canEdit={canEdit}/>
+        {canReadFiles && <DiscPdfVersions organizationId={organizationId} programId={programId} enrollmentId={selected.enrollmentId} canEdit={canEdit}/> }
       </section>}
       <section className="mt-7" aria-label="Integrantes del programa"><h2 className="text-xl font-semibold">Integrantes del programa</h2>
         <div className="mt-4 grid gap-3 md:grid-cols-2">{items.map(item=><article key={item.enrollmentId} className="min-w-0 rounded-2xl border border-border p-4">

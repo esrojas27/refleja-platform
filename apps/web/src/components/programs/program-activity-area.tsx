@@ -1,5 +1,6 @@
 "use client";
 import { TablePreview } from "@/components/forms/table-question";
+import { AGREEMENT_OPTIONS } from "@/lib/forms/question-catalog";
 
 import { ActivityAnswerImage } from "@/components/forms/activity-answer-image";
 
@@ -154,7 +155,7 @@ export function ActivityForm({ organizationId, programId, sessions, activities, 
   activities: ProgramActivity[]; onSaved: (saved: ProgramActivity) => void; initial?: ProgramActivity;
 }) {
   const [input, setInput] = useState({ sessionId: initial?.sessionId ?? sessions[0]?.id ?? "", title: initial?.title ?? "",
-    instructions: initial?.instructions ?? "", youtubeUrl: initial?.youtubeUrl ?? "" });
+    instructions: initial?.instructions ?? "", youtubeUrl: initial?.youtubeUrl ?? "", privateActivity: initial?.privateActivity ?? false });
   const instructionsLocked = initial?.assignees.some(person => person.submittedAt != null) ?? false;
   const [pending, setPending] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -182,7 +183,7 @@ export function ActivityForm({ organizationId, programId, sessions, activities, 
     const position = Math.max(0, ...activities.filter(activity => activity.sessionId === input.sessionId)
       .map(activity => activity.position)) + 1;
     const clean: ActivityInput = { sessionId: input.sessionId, title: input.title.trim(),
-      instructions: input.instructions.trim(), youtubeUrl: input.youtubeUrl.trim() || null,
+      instructions: input.instructions.trim(), youtubeUrl: input.youtubeUrl.trim() || null, privateActivity: input.privateActivity,
       position };
     const invalid = [
       ...(!clean.sessionId ? ["sessionId"] : []),
@@ -203,7 +204,7 @@ export function ActivityForm({ organizationId, programId, sessions, activities, 
       let saved: ProgramActivity;
       if (initial) {
         await editActivity(organizationId, programId, initial.id, { ...clean, version: initial.version }, controller.signal);
-        saved = { ...initial, title: clean.title, instructions: clean.instructions, youtubeUrl: clean.youtubeUrl };
+        saved = { ...initial, title: clean.title, instructions: clean.instructions, youtubeUrl: clean.youtubeUrl, privateActivity: clean.privateActivity };
       } else saved = await createProgramActivity(organizationId, programId, clean, controller.signal);
       if (!controller.signal.aborted) { setBlocked(true);
         setMessage(initial ? "Actividad actualizada." : saved.assignees.length ? "Actividad creada y asignada." : "Actividad creada sin asignaciones.");
@@ -253,6 +254,10 @@ export function ActivityForm({ organizationId, programId, sessions, activities, 
         disabled={pending || blocked || unavailable} />
       {instructionsLocked && <p className="mt-2 text-sm text-muted-foreground">Las instrucciones y la encuesta están protegidas porque ya existen entregas. Duplica la actividad para cambiarlas.</p>}
       {invalidFields.includes("instructions") && <p id="activity-instructions-error" className="mt-1 text-sm text-destructive">Escribe las instrucciones que debe seguir el colaborador.</p>}</div>
+    <label className="flex items-center gap-2 text-sm font-medium">
+      <input type="checkbox" checked={input.privateActivity} onChange={event => setInput({ ...input, privateActivity: event.target.checked })} />
+      Privada
+    </label>
     {initial?.youtubeUrl && <div><label htmlFor="activity-youtube-url" className="block text-sm font-medium">Video existente de la actividad</label>
       <input id="activity-youtube-url" type="url" className="rti-field" maxLength={2048}
         placeholder="https://www.youtube.com/watch?v=..." value={input.youtubeUrl}
@@ -393,12 +398,21 @@ function ReviewCard({ organizationId, programId, item, leaving, onReviewed }: {
   </article>;
 }
 
-function ReviewedFormAnswers({ answers, organizationId, programId }: { answers: ActivityAssignee["answers"]; organizationId: string; programId: string }) {
+export function ReviewedFormAnswers({ answers, organizationId, programId }: { answers: ActivityAssignee["answers"]; organizationId: string; programId: string }) {
   if (!answers?.length) return <p className="mt-3 text-muted-foreground">Sin formulario enviado.</p>;
   return <ol className="mt-3 space-y-3">{answers.map(answer => <li key={answer.questionId} className="rounded-xl bg-muted/40 p-3">
     <p className="font-medium">{answer.prompt}</p>{answer.type === "TABLE" ? <TablePreview options={answer.options} values={answer.values} /> : answer.type === "IMAGE" && answer.values[0]
       ? <ActivityAnswerImage key={answer.values[0]} organizationId={organizationId} programId={programId} imageId={answer.values[0]} />
-      : <p className="mt-1 whitespace-pre-wrap break-words">{answer.values.join(" · ")}</p>}
+      : answer.type === "AGREEMENT_SCALE" && AGREEMENT_OPTIONS.some((_, index) => String(index + 1) === answer.values[0])
+        ? <ul aria-label="Opciones de nivel de acuerdo" className="mt-2 space-y-1 text-sm">
+          {AGREEMENT_OPTIONS.map((option, index) => {
+            const selected = String(index + 1) === answer.values[0];
+            return <li key={option} className={selected ? "font-semibold text-foreground" : "text-muted-foreground"}>
+              {index + 1}. {option}{selected && <span className="ml-2">✓ Seleccionada</span>}
+            </li>;
+          })}
+        </ul>
+        : <p className="mt-1 whitespace-pre-wrap break-words">{answer.values.join(" · ")}</p>}
   </li>)}</ol>;
 }
 

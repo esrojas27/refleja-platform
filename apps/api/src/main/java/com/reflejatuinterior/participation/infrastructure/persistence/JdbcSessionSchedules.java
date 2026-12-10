@@ -40,6 +40,8 @@ class JdbcSessionSchedules implements SessionSchedules {
                 JOIN rti.users u ON u.id=m.user_id
                 LEFT JOIN rti.session_schedules c ON c.organization_id=e.organization_id AND c.session_id=:session AND c.enrollment_id=e.id
                 WHERE e.organization_id=:org AND e.program_id=:program AND e.status IN ('INVITED','ACTIVE','COMPLETED','SUSPENDED')
+                AND
+                """ + EnrollmentJpaRepository.COLLABORATOR_ROLE + """
                 ORDER BY name,e.id
                 """,params(org,program).addValue("session",session),(r,i)->new Person(r.getObject("id",UUID.class),r.getString("email"),r.getString("name"),
                 r.getString("status"),r.getBoolean("enabled"),r.getObject("scheduled_date",LocalDate.class),(Long)r.getObject("version")));

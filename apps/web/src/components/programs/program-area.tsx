@@ -45,7 +45,7 @@ export function ProgramArea({ organizationId, mode, programId }: {
     {message && <p className="mt-5 rounded-2xl border border-border/70 bg-muted/60 px-4 py-3 text-sm" role="status">{message}</p>}
     {identity && (mode === "list" ? <ProgramList organizationId={organizationId} canCreate={canCreate} />
       : mode === "create" ? canCreate ? <CreateProgramForm organizationId={organizationId} /> : <p className="mt-4" role="status">No tienes permiso para crear programas.</p>
-      : programId ? <ProgramDetail organizationId={organizationId} programId={programId} canEnroll={canCreate} /> : null)}
+      : programId ? <ProgramDetail organizationId={organizationId} programId={programId} canEnroll={canCreate} hr={identity.roles.includes("COMPANY_ADMIN")} /> : null)}
     <nav aria-label="Navegación de programas" className="mt-8 flex flex-wrap gap-4 border-t border-border/70 pt-6 text-sm">
       <Link href="/account" className="rti-link">Volver a Cuenta</Link>
       {mode !== "list" && <Link href={programsPath(organizationId)} className="rti-link">Ver programas</Link>}
@@ -99,7 +99,7 @@ function ProgramValues({ program }: { program: Program }) {
   </dl>;
 }
 
-function ProgramDetail({ organizationId, programId, canEnroll }: { organizationId: string; programId: string; canEnroll: boolean }) {
+function ProgramDetail({ organizationId, programId, canEnroll, hr }: { organizationId: string; programId: string; canEnroll: boolean; hr: boolean }) {
   const [program, setProgram] = useState<Program>();
   const [message, setMessage] = useState("Cargando programa…");
   useEffect(() => {
@@ -114,11 +114,11 @@ function ProgramDetail({ organizationId, programId, canEnroll }: { organizationI
     {canEnroll && <>
       <ProgramAdministrationPanel program={program} onChanged={setProgram} />
       <ProgramLifecyclePanel program={program} onChanged={setProgram} />
-      <div className="mt-5 flex flex-wrap gap-3">
-        <Link href={`${programsPath(organizationId)}/${encodeURIComponent(programId)}/enrollments`} className="rti-button-primary">Colaboradores del programa</Link>
-      </div>
-      <ProgramTemplatePanel organizationId={organizationId} program={program} />
     </>}
+    {(canEnroll || hr) && <div className="mt-5 flex flex-wrap gap-3">
+      <Link href={`${programsPath(organizationId)}/${encodeURIComponent(programId)}/enrollments`} className="rti-button-primary">Colaboradores del programa</Link>
+    </div>}
+    {canEnroll && <ProgramTemplatePanel organizationId={organizationId} program={program} />}
   </>}</>;
 }
 

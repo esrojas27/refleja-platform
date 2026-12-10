@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ProgramActivityArea } from "@/components/programs/program-activity-area";
+import { ProgramActivityArea, ReviewedFormAnswers } from "@/components/programs/program-activity-area";
+
+it("muestra los cinco niveles de acuerdo y marca la respuesta guardada", () => {
+  render(<ReviewedFormAnswers organizationId="org-a" programId="program-a" answers={[
+    { questionId: "q", type: "AGREEMENT_SCALE", prompt: "¿Estás de acuerdo?", values: ["5"] },
+  ]} />);
+  const options = screen.getByRole("list", { name: "Opciones de nivel de acuerdo" });
+  expect(within(options).getAllByRole("listitem")).toHaveLength(5);
+  expect(within(options).getByText("✓ Seleccionada").closest("li")?.textContent).toContain("5. Totalmente de acuerdo");
+});
 import { fetchCurrentIdentity } from "@/lib/auth/authenticated-api";
 import { listEnrollments } from "@/lib/participation/participation-api";
 import { createProgramActivity, listProgramActivities, reviewActivityAssignment,
@@ -111,6 +120,7 @@ it("creates activity content with recipients derived from the session agenda", a
   await waitFor(() => expect(createProgramActivity).toHaveBeenCalledWith("org-a", "program-a", {
     sessionId: "session-a", title: "Práctica consciente", instructions: "Registra tres hallazgos",
     youtubeUrl: null,
+    privateActivity: false,
     position: 2,
   }, expect.any(AbortSignal)));
 });
@@ -138,14 +148,16 @@ it("does not offer a separate recipient selector when creating activities", asyn
   render(<ProgramActivityArea organizationId="org-a" programId="program-a" />);
   fireEvent.click(await screen.findByRole("button", { name: "Crear actividad" }));
   const form = await screen.findByRole("form", { name: "Crear actividad" });
-  expect(within(form).queryByRole("checkbox")).toBeNull();
+  const privacy = within(form).getByRole<HTMLInputElement>("checkbox", { name: "Privada" });
+  expect(privacy.checked).toBe(false);
+  fireEvent.click(privacy);
   expect(within(form).queryByRole("group", { name: "Destinatarios" })).toBeNull();
   expect(within(form).getByText(/Los destinatarios se definen en Agendar participantes/)).toBeTruthy();
   fireEvent.change(within(form).getByLabelText("Título"), { target: { value: "Práctica individual" } });
   fireEvent.change(within(form).getByLabelText("Instrucciones"), { target: { value: "Describe tu caso" } });
   fireEvent.submit(form);
   await waitFor(() => expect(createProgramActivity).toHaveBeenCalledWith("org-a", "program-a",
-    {sessionId:"session-a",title:"Práctica individual",instructions:"Describe tu caso",youtubeUrl:null,position:2}, expect.any(AbortSignal)));
+    {sessionId:"session-a",title:"Práctica individual",instructions:"Describe tu caso",youtubeUrl:null,privateActivity:true,position:2}, expect.any(AbortSignal)));
 });
 
 it("creates program content even when there are no active enrollments", async () => {
@@ -160,7 +172,7 @@ it("creates program content even when there are no active enrollments", async ()
   fireEvent.change(within(form).getByLabelText("Instrucciones"), { target: { value: "Contenido predefinido" } });
   fireEvent.submit(form);
   await waitFor(() => expect(createProgramActivity).toHaveBeenCalledWith("org-a", "program-a",
-    {sessionId:"session-a",title:"Actividad de plantilla",instructions:"Contenido predefinido",youtubeUrl:null,position:2}, expect.any(AbortSignal)));
+    {sessionId:"session-a",title:"Actividad de plantilla",instructions:"Contenido predefinido",youtubeUrl:null,privateActivity:false,position:2}, expect.any(AbortSignal)));
 });
 
 it("lets the consultant approve a submitted response", async () => {

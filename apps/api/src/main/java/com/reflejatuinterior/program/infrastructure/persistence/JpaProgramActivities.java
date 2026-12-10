@@ -31,7 +31,7 @@ class JpaProgramActivities implements ProgramActivities {
 
     @Override
     public Activity create(UUID organizationId, UUID programId, UUID sessionId, String title,
-            String instructions, String youtubeUrl, LocalDate dueDate, int position) {
+            String instructions, String youtubeUrl, LocalDate dueDate, int position, boolean privateActivity) {
         var session = sessions.findByOrganizationIdAndProgramIdAndId(organizationId, programId, sessionId)
                 .orElseThrow(Missing::new);
         NewProgramActivity input;
@@ -43,9 +43,10 @@ class JpaProgramActivities implements ProgramActivities {
         var module = modules.findByOrganizationIdAndProgramIdAndId(organizationId, programId, session.moduleId())
                 .orElseThrow(Missing::new);
         if (module.archived() || session.archived()) throw new com.reflejatuinterior.program.ProgramContent.Conflict("CONTENT_ARCHIVED");
-        return data(activities.saveAndFlush(new ProgramActivityJpaEntity(organizationId, programId,
-                session.moduleId(), session.id(), input.title(), input.instructions(), input.youtubeUrl(),
-                input.dueDate(), input.position())), module.name(), module.position(),
+        var entity = new ProgramActivityJpaEntity(organizationId, programId,
+                session.moduleId(), session.id(), input.title(), input.instructions(), input.youtubeUrl(), input.dueDate(), input.position());
+        entity.privateActivity(privateActivity);
+        return data(activities.saveAndFlush(entity), module.name(), module.position(),
                 session.name(), session.position(), session.sessionObjective());
     }
 
@@ -101,6 +102,6 @@ class JpaProgramActivities implements ProgramActivities {
         return new Activity(entity.id(), entity.organizationId(), entity.programId(), entity.moduleId(),
                 entity.sessionId(), dimensionName, dimensionPosition, sessionName, sessionPosition,
                 entity.title(), entity.instructions(), entity.youtubeUrl(), entity.dueDate(),
-                entity.position(), entity.version(), entity.archived(), sessionObjective);
+                entity.position(), entity.version(), entity.archived(), sessionObjective, entity.privateActivity());
     }
 }

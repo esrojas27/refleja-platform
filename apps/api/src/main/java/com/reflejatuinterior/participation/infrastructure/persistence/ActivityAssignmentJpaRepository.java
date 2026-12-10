@@ -11,6 +11,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 interface ActivityAssignmentJpaRepository extends JpaRepository<ActivityAssignmentJpaEntity, UUID> {
     boolean existsByOrganizationIdAndProgramIdAndActivityIdIn(UUID organizationId, UUID programId, java.util.Collection<UUID> activityIds);
+    @Query(value = "SELECT a.* FROM rti.activity_assignments a WHERE a.organization_id=:organizationId "
+            + "AND a.program_id=:programId AND a.activity_id IN (:activityIds) AND a.enrollment_id IN (SELECT e.id "
+            + EnrollmentJpaRepository.COLLABORATORS + ") ORDER BY a.activity_id,a.enrollment_id", nativeQuery = true)
     List<ActivityAssignmentJpaEntity> findByOrganizationIdAndProgramIdAndActivityIdInOrderByActivityIdAscEnrollmentIdAsc(
             UUID organizationId, UUID programId, Collection<UUID> activityIds);
     List<ActivityAssignmentJpaEntity> findByOrganizationIdAndProgramIdAndEnrollmentIdOrderByActivityIdAsc(

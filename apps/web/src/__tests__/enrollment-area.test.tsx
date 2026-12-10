@@ -39,10 +39,13 @@ it("renders actual scoped collaborators and makes no mail delivery claim", async
   expect(screen.getByRole("form", { name: "Registrar persona" })).toBeTruthy();
   expect(listEnrollments).toHaveBeenCalledWith("org-a", "program-a", 0, expect.any(AbortSignal));
 });
-it("denies non-consultants without loading collaborator data", async () => {
+it("shows HR the collaborator list and a progress link without actions", async () => {
   vi.mocked(fetchCurrentIdentity).mockResolvedValue({ ...identity, roles: ["COMPANY_ADMIN"] });
   render(<EnrollmentArea organizationId="org-a" programId="program-a" />);
-  await screen.findByText(/Sólo un consultor autorizado/); expect(listEnrollments).not.toHaveBeenCalled(); expect(screen.queryByRole("form")).toBeNull();
+  const link = await screen.findByRole("link", { name: "Ver progreso" });
+  expect(link.getAttribute("href")).toBe("/organizations/org-a/programs/program-a/enrollments?participante=enrollment-a");
+  expect(screen.queryByRole("form")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Enviar invitaciones/i })).toBeNull();
 });
 it("does not reuse a consultant role from another organization", async () => {
   vi.mocked(fetchCurrentIdentity).mockResolvedValue({ ...identity, activeOrganizationId: "org-b" });

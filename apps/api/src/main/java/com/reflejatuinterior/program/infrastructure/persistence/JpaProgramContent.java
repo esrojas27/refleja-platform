@@ -71,10 +71,11 @@ class JpaProgramContent implements ProgramContent {
         em.flush();
     }
 
-    @Override public void editActivity(UUID org, UUID program, UUID id, String title, String instructions, String youtubeUrl, LocalDate dueDate) {
+    @Override public void editActivity(UUID org, UUID program, UUID id, String title, String instructions, String youtubeUrl, LocalDate dueDate, Boolean privateActivity) {
         var item = activity(org, program, id);
         try { item.edit(new NewProgramActivity(title, instructions, youtubeUrl, dueDate, item.position())); }
         catch (InvalidProgramInput e) { throw new ProgramActivities.InvalidInput(e.field()); }
+        if (privateActivity != null) item.privateActivity(privateActivity);
         em.flush();
     }
 

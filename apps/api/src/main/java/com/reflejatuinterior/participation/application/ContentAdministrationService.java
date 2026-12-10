@@ -64,13 +64,13 @@ public class ContentAdministrationService {
     }
 
     public void editActivity(String subject, UUID org, UUID program, UUID id, long version,
-            String title, String instructions, String youtube, LocalDate date, String request) {
+            String title, String instructions, String youtube, LocalDate date, Boolean privateActivity, String request) {
         var actor = authorize(subject, org, program);
         var node = node(org, program, ProgramContent.Kind.ACTIVITY, id, version); node.requireVisible();
         var old = source(org, program, id);
         if (started(org, program, node.activityIds()) && !old.instructions().equals(instructions == null ? null : instructions.trim()))
             throw new ProgramContent.Conflict("CONTENT_HAS_SUBMISSIONS");
-        content.editActivity(org, program, id, title, instructions, youtube, date);
+        content.editActivity(org, program, id, title, instructions, youtube, date, privateActivity);
         audit(actor, program, id, "ACTIVITY_UPDATED", request);
     }
     public ActivityEvaluations.Evaluation editSurvey(String subject, UUID org, UUID program, UUID activity,

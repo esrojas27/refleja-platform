@@ -99,7 +99,7 @@ class JpaActivityEvaluationResponses implements ActivityEvaluationResponses {
     }
 
     @Override
-    public Optional<Image> findImage(UUID org, UUID program, UUID imageId, UUID enrollmentId) {
+    public Optional<Image> findImage(UUID org, UUID program, UUID imageId, UUID enrollmentId, boolean visibleToHr) {
         var sql = """
             SELECT i.content_type, i.image_bytes
             FROM rti.activity_answer_images i
@@ -107,6 +107,13 @@ class JpaActivityEvaluationResponses implements ActivityEvaluationResponses {
               ON (r.organization_id, r.program_id, r.id) = (i.organization_id, i.program_id, i.response_id)
             WHERE i.organization_id = ? AND i.program_id = ? AND i.id = ?
             """;
+        if (visibleToHr) sql += """
+                AND r.assignment_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM rti.program_activities a
+                    WHERE (a.organization_id, a.program_id, a.id) = (r.organization_id, r.program_id, r.activity_id)
+                    AND NOT a.private_activity
+                )
+                """;
         var mapper = (org.springframework.jdbc.core.RowMapper<Image>) (row, index) ->
                 new Image(row.getString("content_type"), row.getBytes("image_bytes"));
         return (enrollmentId == null ? jdbc.query(sql, mapper, org, program, imageId)

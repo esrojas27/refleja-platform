@@ -8,7 +8,7 @@ import { isYoutubeVideoUrl } from "@/lib/participation/youtube";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { fetchCurrentIdentity, IdentityRequestError } from "@/lib/auth/authenticated-api";
-import { ActivityRequestError, listProgramActivities, type ProgramActivity } from "@/lib/participation/activity-api";
+import { ActivityRequestError, listProgramActivities, listProgramOverview, type ProgramActivity } from "@/lib/participation/activity-api";
 import { EvaluationRequestError, listActivityEvaluations, listSessionEvaluations, type ActivityEvaluation } from "@/lib/participation/evaluation-api";
 import {
   createProgramDimension, createProgramSession, listProgramDimensions, programContentErrorMessage,
@@ -22,6 +22,8 @@ import { useProgramState } from "@/components/programs/program-state-context";
 import { editDimension, editSession, editSessionObjective } from "@/lib/programs/content-administration-api";
 import { ContentTools } from "./content-tools";
 import { SaveQuestionnaireTemplate } from "@/components/forms/save-questionnaire-template";
+import { TablePreview } from "@/components/forms/table-question";
+import { AGREEMENT_OPTIONS, EMOTION_OPTIONS, LIKELIHOOD_OPTIONS, NUMERIC_SCALE_OPTIONS, QUESTION_TYPE_LABELS } from "@/lib/forms/question-catalog";
 
 type ContentDialog = { kind: "dimension"; initial?: ProgramDimension }
   | { kind: "session"; dimension: ProgramDimension; initial?: ProgramSession }
@@ -29,12 +31,33 @@ type ContentDialog = { kind: "dimension"; initial?: ProgramDimension }
   | { kind: "evaluation"; activity: ProgramActivity; initial?: ActivityEvaluation }
   | { kind: "session-evaluation"; session: ProgramSession; initial?: ActivityEvaluation };
 
+function ReadOnlyQuestions({ evaluation }: { evaluation: ActivityEvaluation }) {
+  const fixedOptions: Partial<Record<keyof typeof QUESTION_TYPE_LABELS, string[]>> = {
+    AGREEMENT_SCALE: AGREEMENT_OPTIONS, LIKELIHOOD_SCALE: LIKELIHOOD_OPTIONS,
+    NUMERIC_SCALE: NUMERIC_SCALE_OPTIONS, EMOTION_MULTI_SELECT: EMOTION_OPTIONS,
+  };
+  return <>
+    {evaluation.instructions && <p className="mt-2 whitespace-pre-wrap text-sm">{evaluation.instructions}</p>}
+    <ol className="mt-3 space-y-3 text-sm">{evaluation.questions.map(question => {
+      const options = question.options?.length ? question.options : fixedOptions[question.type];
+      return <li key={question.id}>
+        <p className="font-medium">{question.position}. {question.prompt}</p>
+        <p className="text-muted-foreground">{QUESTION_TYPE_LABELS[question.type]}</p>
+        {question.type === "TABLE" ? <TablePreview options={question.options} /> :
+          options?.length ? <ul className="mt-1 list-disc space-y-1 pl-5">{options.map((option, index) => <li key={index}>{option}</li>)}</ul> : null}
+      </li>;
+    })}</ol>
+  </>;
+}
+
 export function ProgramContentArea({ organizationId, programId }: { organizationId: string; programId: string }) {
   return <ProgramContent key={`${organizationId}/${programId}`} organizationId={organizationId} programId={programId} />;
 }
 
 function ProgramContent({ organizationId, programId }: { organizationId: string; programId: string }) {
-  const canEdit = useProgramState()?.canEdit ?? true;
+  const programEditable = useProgramState()?.canEdit ?? true;
+  const [hr, setHr] = useState(false);
+  const canEdit = programEditable && !hr;
   const [dimensions, setDimensions] = useState<ProgramDimension[]>();
   const [activities, setActivities] = useState<ProgramActivity[]>();
   const [evaluations, setEvaluations] = useState<ActivityEvaluation[]>();
@@ -56,13 +79,15 @@ function ProgramContent({ organizationId, programId }: { organizationId: string;
       try {
         const identity = await fetchCurrentIdentity(organizationId, controller.signal);
         if (controller.signal.aborted) return;
-        if (identity.activeOrganizationId !== organizationId || !identity.roles.includes("CONSULTANT")) {
-          setMessage("Sólo un consultor autorizado puede gestionar el contenido.");
+        if (identity.activeOrganizationId !== organizationId || !identity.roles.some(role => role === "CONSULTANT" || role === "COMPANY_ADMIN")) {
+          setMessage("No tienes permiso para consultar el contenido del programa.");
           return;
         }
+        const readOnly = !identity.roles.includes("CONSULTANT");
+        setHr(readOnly);
         const [structure, activityList, evaluationList, sessionList] = await Promise.all([
           listProgramDimensions(organizationId, programId, controller.signal, true),
-          listProgramActivities(organizationId, programId, controller.signal, true),
+          (readOnly ? listProgramOverview : listProgramActivities)(organizationId, programId, controller.signal, true),
           listActivityEvaluations(organizationId, programId, controller.signal),
           listSessionEvaluations(organizationId, programId, controller.signal),
         ]);
@@ -162,9 +187,9 @@ function ProgramContent({ organizationId, programId }: { organizationId: string;
             {dimension.description && <DimensionDescription id={dimension.id} text={dimension.description} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-semibold">Sesiones</h3>
-              <button type="button" disabled={!canEdit || dimension.archived} className="rti-button-secondary" onClick={() => setDialog({ kind: "session", dimension })}>
+              {!hr && <button type="button" disabled={!canEdit || dimension.archived} className="rti-button-secondary" onClick={() => setDialog({ kind: "session", dimension })}>
                 <Plus aria-hidden="true" className="size-4" />Agregar sesión
-              </button>
+              </button>}
             </div>
             {dimension.sessions.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">Esta dimensión todavía no tiene sesiones.</p>
               : <ol className="mt-4 space-y-3">{visibleSessions.map(session => {
@@ -188,11 +213,11 @@ function ProgramContent({ organizationId, programId }: { organizationId: string;
                   {canEdit && <ContentTools {...toolsContext} kind="sessions" item={session} parentArchived={dimension.archived}
                     {...usage(allSessionActivities)} {...bounds(session, dimension.sessions)}
                     onEdit={() => setDialog({ kind: "session", dimension, initial: session })} />}
-                  {!canEdit && <div className="px-4 pb-3"><button type="button" className="rti-button-secondary"
+                  {!hr && !canEdit && <div className="px-4 pb-3"><button type="button" className="rti-button-secondary"
                     onClick={() => setDialog({ kind: "session", dimension, initial: session })}>Editar</button></div>}
 
                   {sessionOpen && <div id={`session-panel-${session.id}`} className="border-t border-border/70 px-4 py-4">
-                    <Link className="rti-button-secondary mb-4" href={`/organizations/${encodeURIComponent(organizationId)}/programs/${encodeURIComponent(programId)}/agenda?session=${encodeURIComponent(session.id)}`}>Agendar participantes</Link>
+                    {!hr && <Link className="rti-button-secondary mb-4" href={`/organizations/${encodeURIComponent(organizationId)}/programs/${encodeURIComponent(programId)}/agenda?session=${encodeURIComponent(session.id)}`}>Agendar participantes</Link>}
                     {session.sessionObjective && <div className="mb-3 flex items-center gap-2 text-sm">
                       <span>Objetivo de sesión</span><SessionObjectiveHint sessionName={session.name} objective={session.sessionObjective} />
                     </div>}
@@ -205,15 +230,16 @@ function ProgramContent({ organizationId, programId }: { organizationId: string;
                       {canEdit && <button type="button" className="rti-button-secondary mt-3" disabled={dimension.archived || session.archived || closingStarted}
                         onClick={()=>setDialog({kind:"session-evaluation",session,initial:closingSurvey})}>{closingSurvey?"Editar encuesta de cierre":"Crear encuesta de cierre"}</button>}
                       {closingStarted && <p className="mt-2 text-xs text-muted-foreground">El cierre ya comenzó; el comentario y la encuesta están protegidos.</p>}
-                      {closingSurvey&&<SaveQuestionnaireTemplate organizationId={organizationId} programId={programId} evaluation={closingSurvey}/>}
+                      {hr && closingSurvey && <ReadOnlyQuestions evaluation={closingSurvey} />}
+                      {!hr && closingSurvey&&<SaveQuestionnaireTemplate organizationId={organizationId} programId={programId} evaluation={closingSurvey}/>}
                       {sessionClosed && <p className="mt-2 text-sm font-semibold">Esta sesión ya tiene cierres completados. No admite nuevas actividades.</p>}
                     </div>
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                       <h4 className="font-semibold">Actividades</h4>
-                      <button type="button" disabled={!canEdit || dimension.archived || session.archived || sessionClosed} className="rti-button-secondary"
+                      {!hr && <button type="button" disabled={!canEdit || dimension.archived || session.archived || sessionClosed} className="rti-button-secondary"
                         onClick={() => setDialog({ kind: "activity", dimensionName: dimension.name, session })}>
                         <Plus aria-hidden="true" className="size-4" />Crear actividad
-                      </button>
+                      </button>}
                     </div>
                     {sessionActivities.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Esta sesión todavía no tiene actividades.</p>
                       : <ol className="mt-3 grid gap-3 lg:grid-cols-2">{sessionActivities.map(activity => {
@@ -224,7 +250,7 @@ function ProgramContent({ organizationId, programId }: { organizationId: string;
                         {(activity.archived || dimension.archived || session.archived) && <p className="mt-1 text-xs text-muted-foreground">Actividad archivada</p>}
                         <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{activity.instructions}</p>
                         <p className="mt-3 text-xs font-medium text-muted-foreground">Vence 3 días calendario después de la sesión de cada persona.</p>
-                        <p className="mt-1 text-xs font-medium text-muted-foreground">Asignaciones: {activity.assignees.length}</p>
+                        {!hr && <p className="mt-1 text-xs font-medium text-muted-foreground">Asignaciones: {activity.assignees.length}</p>}
                         {canEdit && <ContentTools {...toolsContext} kind="activities" item={activity} parentArchived={dimension.archived || session.archived} duplicateBlocked={sessionClosed}
                           {...usage([activity])} {...bounds(activity, allSessionActivities)}
                           onEdit={() => setDialog({ kind: "activity", dimensionName: dimension.name, session, initial: activity })} />}
@@ -233,12 +259,12 @@ function ProgramContent({ organizationId, programId }: { organizationId: string;
                           <div className="flex items-center gap-2"><BarChart3 aria-hidden="true" className="size-4 text-primary" />
                             <p className="text-sm font-semibold">{evaluation.title}</p></div>
                           <p className="mt-1 text-xs text-muted-foreground">{evaluation.questions.length} {evaluation.questions.length === 1 ? "pregunta" : "preguntas"}</p>
-                          <ol className="mt-2 space-y-1">{evaluation.questions.map(question => <li key={question.id}
-                            className="text-xs text-muted-foreground">{question.position}. {question.prompt}</li>)}</ol>
+                          {hr ? <ReadOnlyQuestions evaluation={evaluation} /> : <ol className="mt-2 space-y-1">{evaluation.questions.map(question => <li key={question.id}
+                            className="text-xs text-muted-foreground">{question.position}. {question.prompt}</li>)}</ol>}
                           {canEdit && <button type="button" className="rti-button-secondary mt-3" disabled={activity.archived || dimension.archived || session.archived || usage([activity]).hasSubmissions}
                             onClick={() => setDialog({ kind: "evaluation", activity, initial: evaluation })}>Editar formulario</button>}
-                          <SaveQuestionnaireTemplate organizationId={organizationId} programId={programId} evaluation={evaluation}/>
-                        </div> : <button type="button" disabled={!canEdit || activity.archived || dimension.archived || session.archived || usage([activity]).hasSubmissions} className="rti-button-secondary mt-4 w-full"
+                          {!hr && <SaveQuestionnaireTemplate organizationId={organizationId} programId={programId} evaluation={evaluation}/>}
+                        </div> : !hr && <button type="button" disabled={!canEdit || activity.archived || dimension.archived || session.archived || usage([activity]).hasSubmissions} className="rti-button-secondary mt-4 w-full"
                           onClick={() => setDialog({ kind: "evaluation", activity })}>
                           <BarChart3 aria-hidden="true" className="size-4" />Crear formulario
                         </button>}

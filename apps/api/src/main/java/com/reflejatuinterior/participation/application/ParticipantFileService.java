@@ -109,7 +109,7 @@ public class ParticipantFileService {
         OrganizationAccess.Context actor;
         try { actor=access.resolve(subject,org); } catch(OrganizationAccess.Unavailable unavailable) { throw new ProgramActivities.Missing(); }
         boolean consultant=actor.roles().contains("CONSULTANT");
-        if(!consultant && (write || actor.roles().stream().noneMatch(r -> r.equals("LEADER") || r.equals("COMPANY_ADMIN")))) throw new OrganizationAccess.Denied();
+        if(!consultant && (write || !actor.roles().contains("LEADER") || actor.roles().contains("COMPANY_ADMIN"))) throw new OrganizationAccess.Denied();
         tenant.activate(org);
         if(programs.find(org,program).isEmpty() || !consultant && visibility.blockedPrograms(org,actor.membershipId()).contains(program)) throw new ProgramActivities.Missing();
         return actor;

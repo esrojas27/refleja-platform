@@ -22,7 +22,7 @@ export function EnrollmentArea({ organizationId, programId }: { organizationId: 
 }
 
 function EnrollmentContent({ organizationId, programId }: { organizationId: string; programId: string }) {
-  const canEdit = useProgramState()?.canEdit ?? true;
+  const programEditable = useProgramState()?.canEdit ?? true;
   const [identity, setIdentity] = useState<CurrentIdentity>();
   const [result, setResult] = useState<PageResult<Enrollment>>();
   const [page, setPage] = useState(0);
@@ -33,6 +33,8 @@ function EnrollmentContent({ organizationId, programId }: { organizationId: stri
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<InvitationFeedback | null>(null);
   const [failures, setFailures] = useState<FailedInvitation[]>([]);
+  const hr = !!identity?.roles.includes("COMPANY_ADMIN") && !identity.roles.includes("CONSULTANT");
+  const canEdit = programEditable && !hr;
   const feedbackSequence = useRef(0);
   const dismissFeedback = useCallback(() => setFeedback(null), []);
   useEffect(() => {
@@ -41,7 +43,7 @@ function EnrollmentContent({ organizationId, programId }: { organizationId: stri
       try {
         const current = await fetchCurrentIdentity(organizationId, controller.signal);
         if (controller.signal.aborted) return;
-        if (current.activeOrganizationId !== organizationId || !current.roles.includes("CONSULTANT")) {
+        if (current.activeOrganizationId !== organizationId || !current.roles.some(role => role === "CONSULTANT" || role === "COMPANY_ADMIN")) {
           setMessage("Sólo un consultor autorizado puede registrar y consultar colaboradores."); return;
         }
         const data = await listEnrollments(organizationId, programId, page, controller.signal);
@@ -86,10 +88,10 @@ function EnrollmentContent({ organizationId, programId }: { organizationId: stri
   return <section className="rti-surface mx-auto w-full max-w-6xl p-6 sm:p-8 lg:p-10">
     <p className="rti-kicker">Gestión del programa</p>
     <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Personas del programa</h1>
-    <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">Primero registra a los colaboradores, líderes o responsables de RRHH sin enviar correos. Cuando termines, pulsa Enviar Invitaciones para enviar las pendientes de todo el programa. El acceso se activa cuando cada persona acepta su invitación.</p>
+    <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">{hr ? "Consulta la participación de cada persona en el programa." : "Primero registra a las personas sin enviar correos. Cuando termines, pulsa Enviar Invitaciones para enviar las pendientes."}</p>
     {notice && <p className="mt-5 rounded-2xl border border-accent bg-accent/60 px-4 py-3 text-sm" role="status">{notice}</p>}
     {message && <p className="mt-5 rounded-2xl bg-muted/60 px-4 py-3 text-sm" role="status">{message}</p>}
-    {!canEdit&&identity&&<p className="mt-5 rounded-2xl border border-border p-4 text-sm text-muted-foreground">El contenido permanece en solo consulta. Puedes restringir accesos mediante retiro, suspensión o revocación, y consultar su historial.</p>}
+    {!hr&&!canEdit&&identity&&<p className="mt-5 rounded-2xl border border-border p-4 text-sm text-muted-foreground">El contenido permanece en solo consulta. Puedes restringir accesos mediante retiro, suspensión o revocación, y consultar su historial.</p>}
     {identity && result && canEdit && <BatchInvitationAction organizationId={organizationId} programId={programId}
       disabled={pending || result.totalElements === 0} onBusy={setSending} onDone={batchDone} />}
     {identity && !!failures?.length && <section id="invitation-delivery-failures" aria-labelledby="invitation-failures-title" tabIndex={-1}
@@ -111,11 +113,13 @@ function EnrollmentContent({ organizationId, programId }: { organizationId: stri
           {enrollment.access&&<p className="text-sm text-muted-foreground">Roles actuales: {enrollment.access.roles.map(roleLabel).join(", ")||"Sin rol"}</p>}
           <p className="text-sm text-muted-foreground">Inscripción: <span className="inline-block rounded-full border border-border bg-muted/70 px-2.5 py-1 text-xs font-semibold">{enrollment.status === "INVITED" && enrollment.invitation?.status === "DRAFT" ? "Registrada" : enrollmentStatusLabels[enrollment.status]}</span>{enrollment.invitation ? ` · Invitación: ${invitationStatusLabels[enrollment.invitation.status]}` : ""}</p>
           {enrollment.invitation?.expiresAt && <p className="text-sm text-muted-foreground">Vence: {enrollment.invitation.expiresAt}</p>}
+          {hr ? <Link className={button} href={`/organizations/${organizationId}/programs/${programId}/enrollments?participante=${encodeURIComponent(enrollment.id)}`}>Ver progreso</Link> : <>
           <DeliveryAction enrollment={enrollment} onSaved={deliveryDone} />
           {canEdit&&enrollment.status==="INVITED"&&enrollment.invitation&&<ParticipantWelcomeAction enrollment={enrollment} onSaved={deliveryDone}/>}
           <EnrollmentAdministration enrollment={enrollment} onSaved={saved=>refresh(page,saved)} />
           <ParticipantFilesAction organizationId={organizationId} programId={programId} enrollmentId={enrollment.id}
             name={[enrollment.participant.firstName,enrollment.participant.lastName].filter(Boolean).join(" ")||enrollment.participant.email}/>
+          </>}
         </li>)}</ul>
         <p className="mt-4 text-sm text-muted-foreground">{result.totalElements} personas · Página {result.page + 1} de {Math.max(1, result.totalPages)}</p>
         <div className="mt-3 flex flex-wrap gap-3">

@@ -37,16 +37,19 @@ public class EnrollmentService {
     private final TransactionTemplate transactions;
     private final ParticipantIdentityAdministration identities;
     private final EnrollmentChanges changes;
+    private final com.reflejatuinterior.program.ProgramParticipantVisibility visibility;
 
     EnrollmentService(OrganizationAccess access, OrganizationDirectory organizations, ProgramDirectory programs,
                       CollaboratorInvitations invitations, CollaboratorAccess collaboratorAccess,
                       Enrollments enrollments, OrganizationTenantContext tenantContext,
-                      PlatformTransactionManager transactionManager,ParticipantIdentityAdministration identities,EnrollmentChanges changes) {
+                      PlatformTransactionManager transactionManager,ParticipantIdentityAdministration identities,EnrollmentChanges changes,
+                      com.reflejatuinterior.program.ProgramParticipantVisibility visibility) {
         this.access = access; this.organizations = organizations; this.programs = programs;
         this.invitations = invitations; this.collaboratorAccess = collaboratorAccess; this.enrollments = enrollments;
         this.tenantContext = tenantContext;
         this.transactions = new TransactionTemplate(transactionManager);
         this.identities=identities; this.changes=changes;
+        this.visibility=visibility;
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -127,10 +130,13 @@ public class EnrollmentService {
 
     @Transactional(readOnly = true)
     public EnrollmentPage list(String subject, UUID organizationId, UUID programId, int page, int size, String requestId) {
-        authorize(subject, organizationId, programId, requestId);
+        var actor = authorize(subject, organizationId, programId, requestId, true);
         validatePage(page, size);
-        var result = enrollments.list(organizationId, programId, page, size);
-        return new EnrollmentPage(result.items().stream().map(this::response).toList(), page, size,
+        var result = actor.roles().contains("CONSULTANT") ? enrollments.list(organizationId, programId, page, size)
+                : enrollments.collaborators(organizationId, programId, page, size);
+        return new EnrollmentPage(result.items().stream().map(item -> actor.roles().contains("CONSULTANT") ? response(item)
+                : new EnrollmentResponse(item.id(), organizationId, programId, item.status(),
+                    invitations.participant(organizationId, item.membershipId()), null, item.version(), null, null)).toList(), page, size,
                 result.totalElements(), result.totalPages());
     }
 
@@ -319,6 +325,10 @@ public class EnrollmentService {
     }
 
     private OrganizationAccess.Context authorize(String subject, UUID organizationId, UUID programId, String requestId) {
+        return authorize(subject, organizationId, programId, requestId, false);
+    }
+
+    private OrganizationAccess.Context authorize(String subject, UUID organizationId, UUID programId, String requestId, boolean allowHr) {
         OrganizationAccess.Context context;
         try { context = access.resolve(subject, organizationId); }
         catch (OrganizationAccess.Unavailable exception) {
@@ -328,12 +338,13 @@ public class EnrollmentService {
             deniedAudit(null, organizationId, programId, requestId);
             throw exception;
         }
-        if (!context.roles().contains("CONSULTANT")) {
+        if (!context.roles().contains("CONSULTANT") && !(allowHr && context.roles().contains("COMPANY_ADMIN"))) {
             deniedAudit(context.userId(), organizationId, programId, requestId);
             throw new OrganizationAccess.Denied();
         }
         tenantContext.activate(context.organizationId());
-        if (programs.find(context.organizationId(), programId).isEmpty()) {
+        if (programs.find(context.organizationId(), programId).isEmpty()
+                || !context.roles().contains("CONSULTANT") && visibility.blockedPrograms(organizationId, context.membershipId()).contains(programId)) {
             deniedAudit(context.userId(), organizationId, programId, requestId);
             throw new EnrollmentNotFound();
         }

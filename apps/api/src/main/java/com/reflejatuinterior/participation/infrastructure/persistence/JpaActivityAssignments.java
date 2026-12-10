@@ -69,6 +69,8 @@ class JpaActivityAssignments implements ActivityAssignments {
                 JOIN rti.users u ON u.id=om.user_id
                 WHERE d.organization_id=:org AND d.program_id=:program AND NOT d.archived AND NOT s.archived AND NOT m.archived
                 AND e.status IN ('INVITED','ACTIVE') AND om.status IN ('PENDING','ACTIVE') AND u.status IN ('INVITED','ACTIVE')
+                AND
+                """ + EnrollmentJpaRepository.COLLABORATOR_ROLE + """
                 AND NOT EXISTS(SELECT FROM rti.activity_assignments a WHERE a.organization_id=d.organization_id
                     AND a.program_id=d.program_id AND a.activity_id=d.id AND a.enrollment_id=c.enrollment_id)
                 """ + filter + " ORDER BY d.id,c.enrollment_id", params.addValue("org",org).addValue("program",program),
@@ -91,6 +93,12 @@ class JpaActivityAssignments implements ActivityAssignments {
         var visible=visible(organizationId,programId,enrollmentId);
         return repository.findByOrganizationIdAndProgramIdAndEnrollmentIdOrderByActivityIdAsc(
                 organizationId, programId, enrollmentId).stream().filter(a->a.dueDate()!=null&&visible.contains(a.activityId())).map(JpaActivityAssignments::data).toList();
+    }
+
+    @Override
+    public List<Data> listForEnrollment(UUID organizationId, UUID programId, UUID enrollmentId) {
+        return repository.findByOrganizationIdAndProgramIdAndEnrollmentIdOrderByActivityIdAsc(
+                organizationId, programId, enrollmentId).stream().map(JpaActivityAssignments::data).toList();
     }
 
     @Override

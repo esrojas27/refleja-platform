@@ -19,6 +19,8 @@ class JdbcReminderDeliveries implements ReminderDeliveries {
             FROM rti.enrollments e JOIN rti.organization_memberships m ON m.organization_id=e.organization_id AND m.id=e.participant_membership_id
             JOIN rti.users u ON u.id=m.user_id
             WHERE e.organization_id=? AND e.program_id=? AND e.status='ACTIVE' AND m.status='ACTIVE' AND u.status='ACTIVE'
+            AND
+            """ + EnrollmentJpaRepository.COLLABORATOR_ROLE + """
             ORDER BY participant_name,e.id
             """,(r,n)->new Person(r.getObject("id",UUID.class),r.getString("email"),r.getString("participant_name"),r.getString("phone"),r.getString("country")),org,program);
     }

@@ -39,6 +39,8 @@ class ProgramActivityJpaEntity {
     private int position;
     @Column(name = "archived", nullable = false)
     private boolean archived;
+    @Column(name = "private_activity", nullable = false)
+    private boolean privateActivity;
     @CreationTimestamp @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
     @UpdateTimestamp @Column(name = "updated_at", nullable = false)
@@ -72,6 +74,8 @@ class ProgramActivityJpaEntity {
     LocalDate dueDate() { return dueDate; }
     int position() { return position; }
     boolean archived() { return archived; }
+    boolean privateActivity() { return privateActivity; }
+    void privateActivity(boolean value) { privateActivity = value; }
     void edit(com.reflejatuinterior.program.domain.NewProgramActivity input) {
         title = input.title(); instructions = input.instructions(); youtubeUrl = input.youtubeUrl(); dueDate = input.dueDate();
     }

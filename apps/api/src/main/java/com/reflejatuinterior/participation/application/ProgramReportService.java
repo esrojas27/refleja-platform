@@ -58,11 +58,11 @@ public class ProgramReportService {
         var zone = ZoneId.of(company.timeZone());
         var today = generatedAt.atZone(zone).toLocalDate();
         var participants = new ArrayList<Enrollments.Data>();
-        if (enrollmentId != null) participants.add(enrollments.find(org, program, enrollmentId).orElseThrow(EnrollmentNotFound::new));
+        if (enrollmentId != null) participants.add(enrollments.collaborator(org, program, enrollmentId).orElseThrow(EnrollmentNotFound::new));
         else {
             int page = 0;
             Enrollments.Page batch;
-            do { batch = enrollments.list(org, program, page++, 100); participants.addAll(batch.items()); }
+            do { batch = enrollments.collaborators(org, program, page++, 100); participants.addAll(batch.items()); }
             while (page < batch.totalPages());
         }
         var definitions = activities.list(org, program).stream()

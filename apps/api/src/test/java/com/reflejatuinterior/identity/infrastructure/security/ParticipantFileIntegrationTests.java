@@ -84,8 +84,8 @@ class ParticipantFileIntegrationTests extends PostgreSqlIntegrationTestSupport {
         tenant.activate(foreignOrg);
         assertThat(jdbcTemplate.queryForObject("select count(*) from rti.participant_files",Long.class)).isZero();
     }
-    @ParameterizedTest @ValueSource(strings={"LEADER","COMPANY_ADMIN"})
-    void leadersAndHrCanReadAllParticipantFilesButCannotMutateThem(String role)throws Exception{
+    @ParameterizedTest @ValueSource(strings={"LEADER"})
+    void leadersCanReadAllParticipantFilesButCannotMutateThem(String role)throws Exception{
         var id=saved();tenant.activate(org);
         jdbcTemplate.update("insert into rti.membership_roles values(?,?)",om,role);em.clear();
         mvc.perform(get(participants()).header("Authorization",token(other))).andExpect(status().isOk())
@@ -96,6 +96,14 @@ class ParticipantFileIntegrationTests extends PostgreSqlIntegrationTestSupport {
         mvc.perform(delete(files()+"/"+id).header("Authorization",token(other))).andExpect(status().isForbidden());
         jdbcTemplate.update("update rti.enrollments set status='WITHDRAWN',withdrawn_at=now() where id=?",oe);em.clear();
         mvc.perform(get(files()).header("Authorization",token(other))).andExpect(status().isNotFound());
+    }
+    @Test void hrCannotListOrDownloadParticipantFiles() throws Exception {
+        var id = saved();
+        tenant.activate(org);
+        jdbcTemplate.update("insert into rti.membership_roles values (?, 'COMPANY_ADMIN')", om);
+        mvc.perform(get(participants()).header("Authorization", token(other))).andExpect(status().isForbidden());
+        mvc.perform(get(files()).header("Authorization", token(other))).andExpect(status().isForbidden());
+        mvc.perform(get(files()+"/"+id+"/content").header("Authorization", token(other))).andExpect(status().isForbidden());
     }
     @ParameterizedTest @ValueSource(strings={"SUSPENDED","WITHDRAWN"})
     void participationRestrictionsImmediatelyBlockOwnListsAndBinaryDownloads(String state)throws Exception{

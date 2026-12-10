@@ -20,18 +20,22 @@ public class SessionClosureService {
     private final ProgramContent content;private final Enrollments enrollments;private final SessionSchedules schedules;
     private final ActivityEvaluations forms;private final ActivityEvaluationResponses responses;private final SessionForms closures;
     private final ProgramJourney journey;
+    private final ActivityService activityAccess;
     SessionClosureService(OrganizationAccess access,CollaboratorAccess collaborators,OrganizationTenantContext tenant,ProgramDirectory programs,
-        ProgramContent content,Enrollments enrollments,SessionSchedules schedules,ActivityEvaluations forms,ActivityEvaluationResponses responses,SessionForms closures,ProgramJourney journey){
+        ProgramContent content,Enrollments enrollments,SessionSchedules schedules,ActivityEvaluations forms,ActivityEvaluationResponses responses,SessionForms closures,ProgramJourney journey,ActivityService activityAccess){
         this.access=access;this.collaborators=collaborators;this.tenant=tenant;this.programs=programs;this.content=content;this.enrollments=enrollments;
         this.schedules=schedules;this.forms=forms;this.responses=responses;this.closures=closures;
         this.journey=journey;
+        this.activityAccess=activityAccess;
     }
     public record Closure(UUID sessionId,String sessionName,String dimensionName,String status,String closingComment,
         int activityCount,int submittedCount,double completionPercentage,ActivityEvaluations.Evaluation survey,List<ActivityEvaluationResponses.Answer> answers,
         boolean sequenceLocked,String lockReason){}
     public record Configuration(List<ActivityEvaluations.Evaluation> items,List<UUID> closedSessionIds,List<UUID> startedSessionIds){}
     public Configuration definitions(String subject,UUID org,UUID program){
-        consultant(subject,org,program,false);var items=forms.listForSessions(org,program);
+        var actor = activityAccess.authorize(subject, org, program, "VIEW_SESSION_FORMS", null, true);
+        var items = forms.listForSessions(org, program);
+        if (!actor.roles().contains("CONSULTANT")) return new Configuration(items, List.of(), List.of());
         return new Configuration(items,items.stream().map(ActivityEvaluations.Evaluation::sessionId).filter(id->closures.hasClosed(org,program,id)).toList(),
             items.stream().map(ActivityEvaluations.Evaluation::sessionId).filter(id->closures.hasStarted(org,program,id)).toList());
     }

@@ -19,7 +19,10 @@ public interface ActivityEvaluationResponses {
     Optional<Response> findForSession(UUID org,UUID program,UUID session,UUID enrollment);
 
     void storeImage(UUID org, UUID program, UUID responseId, UUID imageId, Image image);
-    Optional<Image> findImage(UUID org, UUID program, UUID imageId, UUID enrollmentId);
+    default Optional<Image> findImage(UUID org, UUID program, UUID imageId, UUID enrollmentId) {
+        return findImage(org, program, imageId, enrollmentId, false);
+    }
+    Optional<Image> findImage(UUID org, UUID program, UUID imageId, UUID enrollmentId, boolean visibleToHr);
 
     record Image(String contentType, byte[] bytes) {}
 

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.Set;
+import com.reflejatuinterior.program.ProgramParticipantVisibility;
 import com.reflejatuinterior.identity.CollaboratorAccess;
 import com.reflejatuinterior.identity.CollaboratorInvitations;
 import com.reflejatuinterior.identity.OrganizationAccess;
@@ -37,11 +37,13 @@ public class ActivityService {
     private final OrganizationTenantContext tenantContext;
     private final SessionForms sessionForms;
     private final ProgramJourney journey;
+    private final ProgramParticipantVisibility visibility;
 
     ActivityService(OrganizationAccess organizationAccess, CollaboratorAccess collaboratorAccess,
             CollaboratorInvitations participants, ProgramDirectory programs, ProgramActivities activities,
             Enrollments enrollments, ActivityAssignments assignments, ActivityEvaluations evaluations,
-            ActivityEvaluationResponses evaluationResponses, OrganizationTenantContext tenantContext,SessionForms sessionForms,ProgramJourney journey) {
+            ActivityEvaluationResponses evaluationResponses, OrganizationTenantContext tenantContext,SessionForms sessionForms,ProgramJourney journey,
+            ProgramParticipantVisibility visibility) {
         this.organizationAccess = organizationAccess;
         this.collaboratorAccess = collaboratorAccess;
         this.participants = participants;
@@ -54,16 +56,17 @@ public class ActivityService {
         this.tenantContext = tenantContext;
         this.sessionForms=sessionForms;
         this.journey=journey;
+        this.visibility=visibility;
     }
 
     @Transactional
     public ActivityResponse create(String subject, UUID organizationId, UUID programId, UUID sessionId,
-            String title, String instructions, String youtubeUrl, LocalDate dueDate, int position, String requestId) {
+            String title, String instructions, String youtubeUrl, LocalDate dueDate, int position, boolean privateActivity, String requestId) {
         var context = authorizeConsultant(subject, organizationId, programId, "CREATE_ACTIVITY", requestId);
         programs.lock(context.organizationId(), programId).orElseThrow(ProgramActivities.Missing::new).requireEditable();
         if(sessionForms.hasClosed(organizationId,programId,sessionId))throw new com.reflejatuinterior.program.ProgramContent.Conflict("SESSION_ALREADY_COMPLETED");
         var activity = activities.create(context.organizationId(), programId, sessionId,
-                title, instructions, youtubeUrl, dueDate, position);
+                title, instructions, youtubeUrl, dueDate, position, privateActivity);
         var createdAssignments = assignments.assignScheduledActivity(context.organizationId(), programId, activity.id());
         auditAfterCommit(createdAssignments.isEmpty() ? "PROGRAM_ACTIVITY_CREATED" : "PROGRAM_ACTIVITY_ASSIGNED",
                 context.userId(), context.organizationId(), activity.id(), requestId);
@@ -91,6 +94,45 @@ public class ActivityService {
                 .filter(assignment -> assignment.activityId().equals(activity.id())).toList(),
                 Optional.ofNullable(evaluationsByActivity.get(activity.id())), completedAt)).toList();
     }
+
+    @Transactional(readOnly = true)
+    public List<ActivityResponse> overview(String subject, UUID org, UUID program, boolean definitionsOnly, boolean archived, String requestId) {
+        authorize(subject, org, program, "VIEW_PROGRAM_OVERVIEW", requestId, true);
+        var definitions = archived ? activities.listIncludingArchived(org, program) : activities.list(org, program);
+        if (definitionsOnly) return definitions.stream().map(item -> response(item, List.of(), Optional.empty(), Map.of())).toList();
+        var assigned = assignments.listByActivities(org, program, definitions.stream().map(ProgramActivities.Activity::id).toList());
+        var completed = evaluationResponses.completedAtByAssignments(org, program, assigned.stream().map(ActivityAssignments.Data::id).toList());
+        var forms = evaluations.list(org, program).stream().collect(java.util.stream.Collectors.toMap(ActivityEvaluations.Evaluation::activityId, value -> value));
+        var byActivity = assigned.stream().collect(java.util.stream.Collectors.groupingBy(ActivityAssignments.Data::activityId));
+        return definitions.stream().map(item -> response(item, byActivity.getOrDefault(item.id(), List.of()),
+                Optional.ofNullable(forms.get(item.id())), completed, false)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ParticipantProgress participantProgress(String subject, UUID org, UUID program, UUID enrollmentId, String requestId) {
+        var actor = authorize(subject, org, program, "VIEW_PARTICIPANT_PROGRESS", requestId, true);
+        var enrollment = enrollments.collaborator(org, program, enrollmentId).orElseThrow(EnrollmentNotFound::new);
+        var participant = participants.participant(org, enrollment.membershipId());
+        var definitions = activities.listIncludingArchived(org, program);
+        var assigned = assignments.listForEnrollment(org, program, enrollmentId).stream()
+                .collect(java.util.stream.Collectors.toMap(ActivityAssignments.Data::activityId, item -> item));
+        var forms = evaluations.list(org, program).stream().collect(java.util.stream.Collectors.toMap(ActivityEvaluations.Evaluation::activityId, value -> value));
+        var completed = evaluationResponses.completedAtByAssignments(org, program, assigned.values().stream().map(ActivityAssignments.Data::id).toList());
+        var visible = definitions.stream().filter(item -> assigned.containsKey(item.id()))
+                .map(item -> {
+                    boolean restricted = item.privateActivity() && !actor.roles().contains("CONSULTANT");
+                    var assignment = assigned.get(item.id());
+                    var delivery = restricted ? null : assignee(org, program, item.sessionId(), assignment,
+                            Optional.ofNullable(forms.get(item.id())), completed.get(assignment.id()));
+                    return new ParticipantActivity(item.id(), item.moduleId(), item.sessionId(), item.dimensionName(),
+                            item.sessionName(), item.title(), restricted, delivery);
+                }).toList();
+        return new ParticipantProgress(participant.firstName(), participant.lastName(), participant.email(), visible);
+    }
+
+    public record ParticipantProgress(String firstName, String lastName, String email, List<ParticipantActivity> items) {}
+    public record ParticipantActivity(UUID id, UUID moduleId, UUID sessionId, String dimensionName, String sessionName,
+            String title, boolean restricted, AssigneeResponse delivery) {}
 
     @Transactional(readOnly = true)
     public List<AssignedActivityResponse> listOwned(String subject, UUID programId, String requestId) {
@@ -159,6 +201,11 @@ public class ActivityService {
 
     private OrganizationAccess.Context authorizeConsultant(String subject, UUID organizationId, UUID programId,
             String operation, String requestId) {
+        return authorize(subject, organizationId, programId, operation, requestId, false);
+    }
+
+    OrganizationAccess.Context authorize(String subject, UUID organizationId, UUID programId,
+            String operation, String requestId, boolean allowHr) {
         OrganizationAccess.Context context;
         try {
             context = organizationAccess.resolve(subject, organizationId);
@@ -169,12 +216,14 @@ public class ActivityService {
             denied(null, organizationId, programId, operation, requestId);
             throw exception;
         }
-        if (!context.roles().contains("CONSULTANT")) {
+        boolean consultant = context.roles().contains("CONSULTANT");
+        if (!consultant && !(allowHr && context.roles().contains("COMPANY_ADMIN"))) {
             denied(context.userId(), organizationId, programId, operation, requestId);
             throw new OrganizationAccess.Denied();
         }
         tenantContext.activate(context.organizationId());
-        if (programs.find(context.organizationId(), programId).isEmpty()) {
+        if (programs.find(context.organizationId(), programId).isEmpty()
+                || !consultant && visibility.blockedPrograms(organizationId, context.membershipId()).contains(programId)) {
             denied(context.userId(), organizationId, programId, operation, requestId);
             throw new ProgramActivities.Missing();
         }
@@ -184,30 +233,41 @@ public class ActivityService {
     private ActivityResponse response(ProgramActivities.Activity activity,
             List<ActivityAssignments.Data> activityAssignments,
             Optional<ActivityEvaluations.Evaluation> evaluation, Map<UUID, Instant> completedAt) {
+        return response(activity, activityAssignments, evaluation, completedAt, true);
+    }
+
+    private ActivityResponse response(ProgramActivities.Activity activity,
+            List<ActivityAssignments.Data> activityAssignments, Optional<ActivityEvaluations.Evaluation> evaluation,
+            Map<UUID, Instant> completedAt, boolean includeDelivery) {
         var assignees = new ArrayList<AssigneeResponse>(activityAssignments.size());
         for (var assignment : activityAssignments) {
             assignees.add(assignee(activity.organizationId(), activity.programId(), activity.sessionId(), assignment,
-                    evaluation, completedAt.get(assignment.id())));
+                    evaluation, completedAt.get(assignment.id()), includeDelivery));
         }
         return new ActivityResponse(activity.id(), activity.organizationId(), activity.programId(),
                 activity.moduleId(), activity.sessionId(), activity.dimensionName(), activity.dimensionPosition(),
                 activity.sessionName(), activity.sessionPosition(),
                 activity.title(), activity.instructions(), activity.youtubeUrl(), activity.dueDate(),
-                activity.position(), activity.version(), assignees, activity.archived());
+                activity.position(), activity.version(), assignees, activity.archived(), activity.privateActivity());
     }
 
     private AssigneeResponse assignee(UUID organizationId, UUID programId, UUID sessionId, ActivityAssignments.Data assignment,
             Optional<ActivityEvaluations.Evaluation> evaluation, Instant surveyCompletedAt) {
+        return assignee(organizationId, programId, sessionId, assignment, evaluation, surveyCompletedAt, true);
+    }
+
+    private AssigneeResponse assignee(UUID organizationId, UUID programId, UUID sessionId, ActivityAssignments.Data assignment,
+            Optional<ActivityEvaluations.Evaluation> evaluation, Instant surveyCompletedAt, boolean includeDelivery) {
         var enrollment = enrollments.find(organizationId, programId, assignment.enrollmentId())
                 .orElseThrow(EnrollmentNotFound::new);
         var participant = participants.participant(organizationId, enrollment.membershipId());
         var closure = sessionForms.state(organizationId, programId, sessionId, assignment.enrollmentId());
         return new AssigneeResponse(assignment.id(), enrollment.id(), participant.email(),
-                participant.firstName(), participant.lastName(), assignment.status(), assignment.responseText(),
-                assignment.submittedAt(), assignment.reviewComment(), assignment.reviewedAt(),
+                participant.firstName(), participant.lastName(), assignment.status(), includeDelivery ? assignment.responseText() : null,
+                assignment.submittedAt(), includeDelivery ? assignment.reviewComment() : null, includeDelivery ? assignment.reviewedAt() : null,
                 surveyStatus(evaluation, assignment, surveyCompletedAt),
                 completionPercentage(evaluation, assignment, surveyCompletedAt), assignment.version(),assignment.dueDate(),
-                reviewedAnswers(organizationId,programId,assignment,evaluation),closure.completed(),closure.percentage());
+                includeDelivery ? reviewedAnswers(organizationId,programId,assignment,evaluation) : List.of(),closure.completed(),closure.percentage());
     }
 
     private AssignedActivityResponse assignedResponse(ProgramActivities.Activity activity,
@@ -273,7 +333,7 @@ public class ActivityService {
             String dimensionName, int dimensionPosition, String sessionName, int sessionPosition,
             String title, String instructions, String youtubeUrl,
             LocalDate dueDate, int position, long version,
-            List<AssigneeResponse> assignees, boolean archived) {
+            List<AssigneeResponse> assignees, boolean archived, boolean privateActivity) {
         public ActivityResponse { assignees = List.copyOf(assignees); }
     }
     public record AssignedActivityResponse(UUID id, UUID organizationId, UUID programId, UUID moduleId,

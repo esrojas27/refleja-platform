@@ -10,7 +10,7 @@ public interface ProgramContent {
     void editDimension(UUID org, UUID program, UUID id, String name, String description);
     void editSession(UUID org, UUID program, UUID id, String name, String description, String youtubeUrl, String objective, String sessionObjective);
     void editObjective(UUID org, UUID program, UUID id, String sessionObjective);
-    void editActivity(UUID org, UUID program, UUID id, String title, String instructions, String youtubeUrl, LocalDate dueDate);
+    void editActivity(UUID org, UUID program, UUID id, String title, String instructions, String youtubeUrl, LocalDate dueDate, Boolean privateActivity);
     void archive(UUID org, UUID program, Kind kind, UUID id, boolean archived);
     void move(UUID org, UUID program, Kind kind, UUID id, boolean up);
     /** Refuses deletion whenever any descendant has assignments or survey responses. */

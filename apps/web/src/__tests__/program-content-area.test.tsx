@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { DimensionForm, ProgramContentArea, SessionForm } from "@/components/programs/program-content-area";
 import { fetchCurrentIdentity } from "@/lib/auth/authenticated-api";
 import { listEnrollments } from "@/lib/participation/participation-api";
-import { createProgramActivity, listProgramActivities, type ProgramActivity } from "@/lib/participation/activity-api";
+import { createProgramActivity, listProgramActivities, listProgramOverview, type ProgramActivity } from "@/lib/participation/activity-api";
 import { createActivityEvaluation, listActivityEvaluations, listSessionEvaluations, saveSessionEvaluation } from "@/lib/participation/evaluation-api";
 import { createProgramDimension, createProgramSession, listProgramDimensions, type ProgramDimension } from "@/lib/programs/program-content-api";
 import { archiveContent, deleteContent, duplicateActivity, editActivity, editDimension, editSession, editSessionObjective, editSurvey, moveContent } from "@/lib/programs/content-administration-api";
@@ -29,7 +29,7 @@ vi.mock("@/lib/participation/participation-api", async original => ({
 }));
 vi.mock("@/lib/participation/activity-api", async original => ({
   ...await original<typeof import("@/lib/participation/activity-api")>(),
-  createProgramActivity: vi.fn(), listProgramActivities: vi.fn(),
+  createProgramActivity: vi.fn(), listProgramActivities: vi.fn(), listProgramOverview: vi.fn(),
 }));
 vi.mock("@/lib/participation/evaluation-api", async original => ({
   ...await original<typeof import("@/lib/participation/evaluation-api")>(),
@@ -58,6 +58,7 @@ beforeEach(() => {
   vi.mocked(createProgramDimension).mockResolvedValue({ ...dimensionData, id: "new-module", position: 3, sessions: [] });
   vi.mocked(createProgramSession).mockResolvedValue({ ...dimensionData.sessions[0], id: "new-session", position: 4 });
   vi.mocked(listProgramActivities).mockResolvedValue({ items: [activity] });
+  vi.mocked(listProgramOverview).mockResolvedValue({ items: [activity] });
   vi.mocked(listActivityEvaluations).mockResolvedValue({ items: [] });
   vi.mocked(listSessionEvaluations).mockResolvedValue({ items: [], closedSessionIds: [], startedSessionIds: [] });
   vi.mocked(listEnrollments).mockResolvedValue({ items: [], page: 0, size: 100, totalElements: 0, totalPages: 0 });
@@ -218,11 +219,13 @@ it("creates a visual survey with the original four question types", async () => 
     ] }), expect.any(AbortSignal)));
 });
 
-it("does not expose content or forms to a non-consultant", async () => {
+it("shows HR read-only content without loading activity deliveries", async () => {
   vi.mocked(fetchCurrentIdentity).mockResolvedValue({ ...identity, roles: ["COMPANY_ADMIN"] });
   render(<ProgramContentArea organizationId="org-a" programId="program-a" />);
-  await screen.findByText(/Sólo un consultor autorizado/);
-  expect(listProgramDimensions).not.toHaveBeenCalled();
+  await screen.findByText("Fundamentos");
+  expect(listProgramOverview).toHaveBeenCalledWith("org-a", "program-a", expect.any(AbortSignal), true);
+  expect(listProgramActivities).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /Crear dimensión/i })).toBeNull();
   expect(screen.queryByRole("form")).toBeNull();
 });
 

@@ -93,6 +93,8 @@ class ActuatorHealthSecurityConfiguration {
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/survey-results/export",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/reports",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/reports/export",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/activity-overview",
+                                "/api/v1/organizations/{organizationId}/programs/{programId}/enrollments/{enrollmentId}/progress",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activities",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders",
                                 "/api/v1/organizations/{organizationId}/programs/{programId}/activity-reminders/rounds/{roundId}",

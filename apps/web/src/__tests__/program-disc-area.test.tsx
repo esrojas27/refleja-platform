@@ -49,14 +49,15 @@ it("accepts zero and blocks decimals, missing and out of range fields",async()=>
  expect(saveProgramDiscProfile).not.toHaveBeenCalled();
  expect(screen.getByText("Ingresa los cuatro porcentajes como números enteros entre 0 y 100.")).toBeTruthy();
 });
-it.each(["LEADER","COMPANY_ADMIN"])("allows %s to consult a radar and PDF versions without edit controls",async role=>{
+it.each(["LEADER","COMPANY_ADMIN"])("allows %s to consult a radar with the appropriate PDF access",async role=>{
  vi.mocked(fetchCurrentIdentity).mockResolvedValue({...identity,roles:[role]});
  vi.mocked(listProgramDiscProfiles).mockResolvedValue({items:[{...person,profile,canEdit:false}]});
  vi.mocked(listParticipantFiles).mockResolvedValue({items:[pdf],canManage:false,maxFileBytes:10485760,maxFiles:10});
  render(<ProgramDiscArea organizationId="org" programId="program"/>);
  fireEvent.click(await screen.findByRole("button",{name:"Consultar ficha de Ana Prueba"}));
  expect(screen.getByRole("img",{name:"Perfil DISC · Gráfico de radar"})).toBeTruthy();
- expect(await screen.findByText("Versión 1")).toBeTruthy();
+ if (role === "LEADER") expect(await screen.findByText("Versión 1")).toBeTruthy();
+ else { expect(screen.queryByText("Versión 1")).toBeNull(); expect(listParticipantFiles).not.toHaveBeenCalled(); }
  expect(screen.queryByRole("form")).toBeNull();
  expect(screen.queryByRole("button",{name:/^Eliminar/})).toBeNull();
 });

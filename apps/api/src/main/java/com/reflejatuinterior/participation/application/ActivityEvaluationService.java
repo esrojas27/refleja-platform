@@ -34,16 +34,18 @@ public class ActivityEvaluationService {
     private final OrganizationTenantContext tenantContext;
     private final SessionForms sessionForms;
     private final ProgramJourney journey;
+    private final ActivityService activityAccess;
 
     ActivityEvaluationService(OrganizationAccess organizationAccess, ProgramDirectory programs,
             ProgramActivities activities, ActivityEvaluations evaluations, ActivityEvaluationResponses responses,
             CollaboratorAccess collaboratorAccess, Enrollments enrollments, ActivityAssignments assignments,
-            OrganizationTenantContext tenantContext, SessionForms sessionForms,ProgramJourney journey) {
+            OrganizationTenantContext tenantContext, SessionForms sessionForms,ProgramJourney journey, ActivityService activityAccess) {
         this.organizationAccess = organizationAccess; this.programs = programs; this.activities = activities;
         this.evaluations = evaluations; this.responses = responses; this.collaboratorAccess = collaboratorAccess;
         this.enrollments = enrollments; this.assignments = assignments; this.tenantContext = tenantContext;
         this.sessionForms=sessionForms;
         this.journey=journey;
+        this.activityAccess=activityAccess;
     }
 
     @Transactional
@@ -66,7 +68,7 @@ public class ActivityEvaluationService {
     @Transactional(readOnly = true)
     public List<ActivityEvaluations.Evaluation> list(String subject, UUID organizationId, UUID programId,
             String requestId) {
-        authorize(subject, organizationId, programId, "VIEW_ACTIVITY_EVALUATIONS", requestId);
+        activityAccess.authorize(subject, organizationId, programId, "VIEW_ACTIVITY_EVALUATIONS", requestId, true);
         return evaluations.list(organizationId, programId);
     }
 
@@ -119,8 +121,9 @@ public class ActivityEvaluationService {
 
     @Transactional(readOnly = true)
     public ActivityEvaluationResponses.Image reviewedImage(String subject, UUID org, UUID program, UUID imageId, String requestId) {
-        authorize(subject, org, program, "VIEW_ACTIVITY_IMAGE", requestId);
-        return responses.findImage(org, program, imageId, null).orElseThrow(ActivityAssignmentNotFound::new);
+        var actor = activityAccess.authorize(subject, org, program, "VIEW_ACTIVITY_IMAGE", requestId, true);
+        return responses.findImage(org, program, imageId, null, !actor.roles().contains("CONSULTANT"))
+                .orElseThrow(ActivityAssignmentNotFound::new);
     }
 
     @Transactional(readOnly = true)

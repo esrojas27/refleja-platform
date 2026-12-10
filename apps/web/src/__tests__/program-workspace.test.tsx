@@ -25,7 +25,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it.each(["CONSULTANT","LEADER","COMPANY_ADMIN"])("offers file consultation to %s and marks the section active",async role=>{
+it.each(["CONSULTANT","LEADER"])("offers file consultation to %s and marks the section active",async role=>{
   vi.mocked(fetchCurrentIdentity).mockResolvedValue({cognitoSubject:"subject",user:{id:"u",email:"u@example.test",firstName:null,lastName:null},
     organizations:[],activeOrganizationId:"org-a",roles:[role]});
   usePathname.mockReturnValue("/organizations/org-a/programs/program-a/files");
@@ -40,7 +40,7 @@ it.each([["COLLABORATOR","org-a"],["CONSULTANT","other-org"]])("hides management
   expect(screen.queryByRole("link",{name:"Archivos"})).toBeNull();
 });
 
-it("offers only implemented program destinations and marks the overview as active", () => {
+it("offers only implemented program destinations and marks the overview as active", async () => {
   usePathname.mockReturnValue("/organizations/org-a/programs/program-a");
 
   render(
@@ -54,10 +54,27 @@ it("offers only implemented program destinations and marks the overview as activ
   expect(screen.getByRole("link", { name: "Resumen" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getByRole("link", { name: "Colaboradores" }).getAttribute("href")).toBe("/organizations/org-a/programs/program-a/enrollments");
   expect(screen.getByRole("link", { name: "Contenido" }).getAttribute("href")).toBe("/organizations/org-a/programs/program-a/content");
-  expect(screen.getByRole("link", { name: "Actividades" }).getAttribute("href")).toBe("/organizations/org-a/programs/program-a/activities");
+  expect((await screen.findByRole("link", { name: "Actividades" })).getAttribute("href")).toBe("/organizations/org-a/programs/program-a/activities");
   expect(screen.getByRole("link", { name: "Progreso" }).getAttribute("href")).toBe("/organizations/org-a/programs/program-a/progress");
   expect(screen.getByText("Contenido real")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /evaluaciones/i })).toBeNull();
+});
+
+it("shows HR only consultation destinations and blocks a direct link to files", async () => {
+  vi.mocked(fetchCurrentIdentity).mockResolvedValue({
+    cognitoSubject: "subject", user: { id: "user", email: "hr@example.test", firstName: null, lastName: null },
+    organizations: [], activeOrganizationId: "org-a", roles: ["COMPANY_ADMIN"],
+  });
+  usePathname.mockReturnValue("/organizations/org-a/programs/program-a/files");
+  render(<ProgramWorkspace organizationId="org-a" programId="program-a"><p>Archivos del programa</p></ProgramWorkspace>);
+  await screen.findByText("Esta sección no está disponible para RRHH.");
+  expect(screen.queryByText("Archivos del programa")).toBeNull();
+  for (const name of ["Agenda", "Actividades", "Reportes", "Resultados de encuestas", "Archivos"]) {
+    expect(screen.queryByRole("link", { name })).toBeNull();
+  }
+  for (const name of ["Resumen", "Contenido", "Colaboradores", "Progreso", "DISC"]) {
+    expect(screen.getByRole("link", { name })).toBeTruthy();
+  }
 });
 
 it("marks progress as active", () => {

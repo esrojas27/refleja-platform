@@ -19,13 +19,15 @@ public class ProgramStructureService {
     private final Programs programs;
     private final ProgramStructure structure;
     private final OrganizationTenantContext tenantContext;
+    private final com.reflejatuinterior.program.ProgramParticipantVisibility visibility;
 
     ProgramStructureService(ProgramAccessPolicy policy, Programs programs, ProgramStructure structure,
-            OrganizationTenantContext tenantContext) {
+            OrganizationTenantContext tenantContext, com.reflejatuinterior.program.ProgramParticipantVisibility visibility) {
         this.policy = policy;
         this.programs = programs;
         this.structure = structure;
         this.tenantContext = tenantContext;
+        this.visibility = visibility;
     }
 
     @Transactional(readOnly = true)
@@ -35,8 +37,11 @@ public class ProgramStructureService {
 
     @Transactional(readOnly = true)
     public List<ProgramModuleData> list(String subject, UUID organizationId, UUID programId, boolean includeArchived, String requestId) {
-        var context = policy.authorizeConsultant(subject, organizationId, "VIEW_PROGRAM_STRUCTURE", requestId);
+        var context = policy.authorize(subject, organizationId, false, requestId);
+        boolean consultant = context.roles().contains("CONSULTANT");
+        if (!consultant && !context.roles().contains("COMPANY_ADMIN")) throw new com.reflejatuinterior.identity.OrganizationAccess.Denied();
         tenantContext.activate(context.organizationId());
+        if (!consultant && visibility.blockedPrograms(organizationId, context.membershipId()).contains(programId)) throw new ProgramNotFound();
         requireProgram(context.organizationId(), programId);
         return structure.listModules(context.organizationId(), programId, includeArchived);
     }

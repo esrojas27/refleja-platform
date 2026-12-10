@@ -98,7 +98,7 @@ public class SessionScheduleService {
     private OrganizationAccess.Context authorize(String subject,UUID org,UUID program,boolean write) {
         OrganizationAccess.Context actor;
         try { actor=access.resolve(subject,org); } catch(OrganizationAccess.Unavailable e) { throw new ProgramActivities.Missing(); }
-        if(!actor.roles().contains("CONSULTANT")&&(write||actor.roles().stream().noneMatch(r->r.equals("LEADER")||r.equals("COMPANY_ADMIN")))) throw new OrganizationAccess.Denied();
+        if(!actor.roles().contains("CONSULTANT")&&(write||!actor.roles().contains("LEADER")||actor.roles().contains("COMPANY_ADMIN"))) throw new OrganizationAccess.Denied();
         tenant.activate(org);
         if(programs.find(org,program).isEmpty()||!actor.roles().contains("CONSULTANT")&&visibility.blockedPrograms(org,actor.membershipId()).contains(program)) throw new ProgramActivities.Missing();
         return actor;

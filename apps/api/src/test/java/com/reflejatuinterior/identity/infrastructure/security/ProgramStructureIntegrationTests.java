@@ -91,9 +91,11 @@ class ProgramStructureIntegrationTests extends PostgreSqlIntegrationTestSupport 
     }
 
     @ParameterizedTest @ValueSource(strings = {"COMPANY_ADMIN", "LEADER", "COLLABORATOR", "SUPER_ADMIN", ""})
-    void onlyConsultantsCanReadOrCreateProgramStructure(String role) throws Exception {
+    void consultantsCanCreateAndHrCanOnlyReadProgramStructure(String role) throws Exception {
         role(role);
-        mvc.perform(get(path(organization, program)).header("Authorization", bearer)).andExpect(status().isForbidden());
+        var read = mvc.perform(get(path(organization, program)).header("Authorization", bearer));
+        if ("COMPANY_ADMIN".equals(role)) read.andExpect(status().isOk());
+        else read.andExpect(status().isForbidden());
         mvc.perform(post(path(organization, program)).header("Authorization", bearer)
                 .contentType(MediaType.APPLICATION_JSON).content(moduleBody(1))).andExpect(status().isForbidden());
     }

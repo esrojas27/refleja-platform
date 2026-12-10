@@ -301,6 +301,28 @@ class ActivityIntegrationTests extends PostgreSqlIntegrationTestSupport {
                 .andExpect(content().bytes(bytes));
         mvc.perform(get(own).header("Authorization", token(otherCollaborator))).andExpect(status().isNotFound());
         mvc.perform(get(review).header("Authorization", token(otherCollaborator))).andExpect(status().isForbidden());
+        jdbcTemplate.update("insert into rti.membership_roles values (?, 'COMPANY_ADMIN')", otherMembership);
+        var progress = agendaBase() + "/enrollments/" + enrollment + "/progress";
+        mvc.perform(get(progress).header("Authorization", token(otherCollaborator))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].restricted").value(false))
+                .andExpect(jsonPath("$.items[0].delivery.answers[0].values[0]").value(imageId));
+        mvc.perform(get(review).header("Authorization", token(otherCollaborator))).andExpect(status().isOk());
+        var version = jdbcTemplate.queryForObject("select version from rti.program_activities where id=?", Long.class, activity);
+        var edit = json.writeValueAsString(java.util.Map.of("version", version, "title",
+                jdbcTemplate.queryForObject("select title from rti.program_activities where id=?", String.class, activity),
+                "instructions", jdbcTemplate.queryForObject("select instructions from rti.program_activities where id=?", String.class, activity), "privateActivity", true));
+        mvc.perform(put(adminPath("activities", activity)).header("Authorization", token(consultant))
+                .contentType(MediaType.APPLICATION_JSON).content(edit)).andExpect(status().isNoContent());
+        mvc.perform(get(progress).header("Authorization", token(otherCollaborator))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].restricted").value(true))
+                .andExpect(jsonPath("$.items[0].delivery").isEmpty());
+        mvc.perform(get(review).header("Authorization", token(otherCollaborator))).andExpect(status().isNotFound());
+        mvc.perform(get(consultantPath()).header("Authorization", token(otherCollaborator))).andExpect(status().isForbidden());
+        mvc.perform(get(agendaBase() + "/activity-overview").header("Authorization", token(otherCollaborator)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].assignees.length()").value(2))
+                .andExpect(jsonPath("$.items[0].assignees[0].answers").isEmpty());
+        jdbcTemplate.update("insert into rti.membership_roles values (?, 'CONSULTANT')", otherMembership);
+        mvc.perform(get(review).header("Authorization", token(otherCollaborator))).andExpect(status().isOk());
     }
 
     @Test void draftHidesAssignedContentAndRefusesCollaboratorWrites() throws Exception {
@@ -1473,6 +1495,21 @@ class ActivityIntegrationTests extends PostgreSqlIntegrationTestSupport {
         setAgenda(agendaToday().plusDays(2),null,"",enrollment).andExpect(status().isBadRequest());
     }
 
+    @Test void sessionAgendaAndProgressExcludeHrEvenWithAnEarlierAssignment() throws Exception {
+        agendaDates();
+        createAdminActivity(true,1);
+        var date = agendaToday().plusDays(10);
+        setAgenda(date,null,"",enrollment,otherEnrollment).andExpect(status().isOk());
+        jdbcTemplate.update("update rti.membership_roles set role='COMPANY_ADMIN' where membership_id=?",otherMembership);
+        var admin = token(consultant);
+        mvc.perform(get(agendaBase()+"/session-schedules").header("Authorization",admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].participants.length()").value(1));
+        setAgenda(date.plusDays(1),0L,"Reprogramar",otherEnrollment).andExpect(status().isNotFound());
+        mvc.perform(get(agendaBase()+"/activity-overview").header("Authorization",token(otherCollaborator)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].assignees.length()").value(1))
+                .andExpect(jsonPath("$.items[0].assignees[0].enrollmentId").value(enrollment.toString()));
+    }
+
     @Test void sessionAgendaReadersCannotWriteAndSuspendedPeopleLoseAccess() throws Exception {
         agendaDates(); var activity=createAdminActivity(true,1);var date=agendaToday().plusDays(30);setAgenda(date,null,"",enrollment).andExpect(status().isOk());
         mvc.perform(get(collaboratorPath()).header("Authorization",token(collaborator))).andExpect(status().isOk())
@@ -1482,7 +1519,9 @@ class ActivityIntegrationTests extends PostgreSqlIntegrationTestSupport {
         for(var role:java.util.List.of("LEADER","COMPANY_ADMIN")) {
             jdbcTemplate.update("delete from rti.membership_roles where membership_id=?",otherMembership);
             jdbcTemplate.update("insert into rti.membership_roles values(?,?)",otherMembership,role);
-            mvc.perform(get(agendaBase()+"/session-schedules").header("Authorization",token(otherCollaborator))).andExpect(status().isOk()).andExpect(jsonPath("$.canEdit").value(false));
+            var scheduleRead = mvc.perform(get(agendaBase()+"/session-schedules").header("Authorization",token(otherCollaborator)));
+            if ("LEADER".equals(role)) scheduleRead.andExpect(status().isOk()).andExpect(jsonPath("$.canEdit").value(false));
+            else scheduleRead.andExpect(status().isForbidden());
             mvc.perform(post(agendaBase()+"/sessions/"+session+"/schedules").header("Authorization",token(otherCollaborator)).contentType(MediaType.APPLICATION_JSON)
                     .content("{\"scheduledDate\":\""+date+"\",\"participants\":[{\"enrollmentId\":\""+enrollment+"\",\"version\":0}]}"))
                     .andExpect(status().isForbidden());
